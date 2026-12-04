@@ -623,7 +623,7 @@ a.btn { text-decoration: none; }
 .bt-font.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .bt-colors { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
 /* У зрителя картинка, которую двигает ведущий, едет плавно, а не рывками */
-.board.live #bitems > :not(.drag) { transition: x .12s linear, y .12s linear, width .12s linear, height .12s linear; }
+.board.live #bitems > :not(.drag) { transition: x .12s linear, y .12s linear, width .12s linear, height .12s linear, transform .12s linear; }
 .b-view { white-space: nowrap; }
 .b-btn.busy { pointer-events: none; opacity: .7; }
 .b-btn.busy svg { animation: spin .8s linear infinite; }
@@ -712,10 +712,10 @@ button.b-name:hover { background: var(--surface-2); }
 .b-rail { right: 14px; top: 14px; flex-direction: column; gap: 6px; padding: 6px; max-height: calc(100% - 190px); }
 .b-rail.hide .rail-list, .b-rail.hide [data-act="sh-cast-menu"] { display: none; }
 .rail-list { display: flex; flex-direction: column; gap: 7px; overflow-y: auto; min-height: 0; scrollbar-width: thin; padding: 1px; }
-.rail-p { position: relative; width: 66px; height: 66px; flex: none; border-radius: var(--radius); overflow: hidden; border: 2px solid var(--border); background: var(--surface-2); display: grid; place-items: center; transition: border-color .12s, transform .08s; }
+.rail-p { position: relative; width: 82px; height: 82px; flex: none; border-radius: var(--radius); overflow: hidden; border: 2px solid var(--border); background: var(--surface-2); display: grid; place-items: center; transition: border-color .12s, transform .08s; }
 .rail-p img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; display: block; }
 .rail-p .ph { font: 700 22px var(--font-head); color: var(--muted); }
-.rail-p .nm { position: absolute; left: 0; right: 0; bottom: 0; padding: 9px 3px 2px; font-size: 10.5px; font-weight: 700; line-height: 1.2; color: #fff; text-align: center; background: linear-gradient(transparent, rgba(0,0,0,.82)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail-p .nm { position: absolute; left: 0; right: 0; bottom: 0; padding: 9px 3px 2px; font-size: 11.5px; font-weight: 700; line-height: 1.2; color: #fff; text-align: center; background: linear-gradient(transparent, rgba(0,0,0,.82)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rail-p:hover { border-color: var(--muted); transform: translateX(-2px); }
 .rail-p.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 .rail-row { position: relative; flex: none; display: flex; }
@@ -926,8 +926,10 @@ span.sh-name { padding: 3px 0; }
 [data-theme="rome"] .dice-banner i { font-family: var(--font-head); font-weight: 400; font-size: 15px; letter-spacing: .06em; color: #d9c9a8; }
 @media (max-width: 760px) {
   .b-top { left: 8px; top: 8px; }
-  .b-rail { right: 8px; top: 8px; max-height: calc(100% - 150px); } .rail-p, .rail-none { width: 50px; } .rail-p { height: 50px; }
-  .b-top { max-width: calc(100% - 86px); } .b-view { font-size: 0; gap: 0; padding: 5px 7px; } .b-view svg { width: 14px; height: 14px; }
+  .b-rail { right: 8px; top: 8px; max-height: calc(100% - 150px); } .rail-p, .rail-none { width: 64px; } .rail-p { height: 64px; }
+  .b-top { max-width: calc(100% - 100px); } .b-view { font-size: 0; gap: 0; padding: 5px 7px; } .b-view svg { width: 14px; height: 14px; }
+  #b-seltools { gap: 2px; padding: 4px; } #b-seltools .b-btn { width: 32px; height: 32px; }
+  #b-seltools .b-btn.wide { width: 32px; padding: 0; gap: 0; } #b-seltools .b-btn.wide span { display: none; }
   .fp-tray { --fp: 42px; gap: 6px; } .fp-mini { left: 3px; top: 3px; width: 17px; height: 17px; }
   .rel-row { grid-template-columns: minmax(0, 1fr) auto; } .rel-row select { grid-column: 1 / -1; }
   .sh-k { width: 84px; } .b-tools { left: 8px; top: 62px; } .b-pen { left: 60px; top: 62px; }
@@ -1743,6 +1745,8 @@ const ICON = {
   text: '<path d="M5 7V5h14v2"/><path d="M12 5v14"/><path d="M9 19h6"/>',
   eraser: '<path d="M9 20h11"/><path d="M4.6 14.4 14 5l5 5-9 9H7.4z"/><path d="M9.3 9.7l5 5"/>',
   undo: '<path d="M5 9h9a5 5 0 0 1 0 10H9"/><path d="M9 5 5 9l4 4"/>',
+  'rotate-left': '<path d="M4 8V3m0 5h5"/><path d="M4 8a8 8 0 1 1-1 8"/>',
+  'rotate-right': '<path d="M20 8V3m0 5h-5"/><path d="M20 8a8 8 0 1 0 1 8"/>',
   minus: '<path d="M5 12h14"/>',
   fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   dice: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12h7M12 8.5v7"/>',
@@ -2713,7 +2717,7 @@ function processImage(file, MAX = 1600, quality = 0.86) {
   });
 }
 /* Картинка игрока: уменьшенная и в том виде, в котором её можно передать ведущему по прямой связи */
-const BUILD = 123;   // номер сборки: ведущий сообщает его игрокам; при несовпадении игрок видит совет обновить страницу. Менять при каждой правке обмена по сети
+const BUILD = 124;   // номер сборки: ведущий сообщает его игрокам; при несовпадении игрок видит совет обновить страницу. Менять при каждой правке обмена по сети
 const BLANK_IMG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOoaOpxAwAEyQHNbJ6SYgAAAABJRU5ErkJggg==';   // место под картинку игрока, пока до ведущего не дошла даже уменьшенная копия
 function reencode(src, MAX, q) {
   return new Promise((res, rej) => {
@@ -3280,7 +3284,7 @@ function publishDone(r) {
    Записывать в журнал может только ведущий. Поэтому правки игрока уходят ведущему по прямой связи, его браузер применяет их,
    рассылает всем и сохраняет. Пока сайт у ведущего закрыт, игроки только смотрят. */
 let HOSTED = false;                                   // игрок: ведущий сейчас на связи
-const GUEST_ACTS = new Set(['b-tool', 'b-color', 'b-size', 'b-undo', 'b-upload', 'sh-menu', 'sh-tpl', 'fp-img', 'fp-img-clear', 'sh-edit', 'sh-add-row', 'sh-del-row', 'sh-add-block', 'sh-del-block', 'sh-move-block', 'sh-numbered', 'sh-box', 'sh-box-n', 'sh-step', 'fp-step', 'fp-make', 'pf-add', 'sh-stack']);
+const GUEST_ACTS = new Set(['b-tool', 'b-color', 'b-size', 'b-undo', 'b-rotate', 'b-upload', 'sh-menu', 'sh-tpl', 'fp-img', 'fp-img-clear', 'sh-edit', 'sh-add-row', 'sh-del-row', 'sh-add-block', 'sh-del-block', 'sh-move-block', 'sh-numbered', 'sh-box', 'sh-box-n', 'sh-step', 'fp-step', 'fp-make', 'pf-add', 'sh-stack']);
 const boardRO = () => READONLY && !(HOSTED && !!BV.b && S.boards.includes(BV.b));
 const sheetRO = () => READONLY && !HOSTED;
 const sheetTyping = () => { const a = document.activeElement; return !!a && !!a.dataset && !!a.dataset.sf; };
@@ -3288,8 +3292,14 @@ const sheetTyping = () => { const a = document.activeElement; return !!a && !!a.
 function applyOp(b, op) {
   if (op.k === 'move') {
     const it = b.items.find(x => x.id === (op.it && op.it.id)), n = it && cleanItem({ ...op.it, img: '-' });
-    if (!it || it.lock || !n || (it.x === n.x && it.y === n.y && it.w === n.w && it.h === n.h)) return false;
-    it.x = n.x; it.y = n.y; it.w = n.w; it.h = n.h; return true;
+    const hasAngle = !!(op.it && Object.prototype.hasOwnProperty.call(op.it, 'angle')), angle = hasAngle && n ? boardAngle(n.angle) : itemAngle(it);
+    if (!it || it.lock || !n || (it.x === n.x && it.y === n.y && it.w === n.w && it.h === n.h && (!hasAngle || itemAngle(it) === angle))) return false;
+    it.x = n.x; it.y = n.y; it.w = n.w; it.h = n.h; if (hasAngle) setItemAngle(it, angle); return true;
+  }
+  if (op.k === 'rotate') {
+    const it = b.items.find(x => x.id === (op.it && op.it.id)), raw = op.it && op.it.angle;
+    if (!it || it.txt !== undefined || it.lock || typeof raw !== 'number' || !Number.isFinite(raw) || Math.abs(raw) > 360) return false;
+    const angle = boardAngle(raw); if (itemAngle(it) === angle) return false; setItemAngle(it, angle); return true;
   }
   if (op.k === 'line') {
     const have = new Set(b.strokes.map(shash)); let ch = false;
@@ -3354,8 +3364,27 @@ function textNode(n, it) {
   lines.forEach((ln, i) => { const sp = document.createElementNS(SVGNS, 'tspan'); sp.setAttribute('x', 4); sp.setAttribute('y', 92 + i * 120); sp.textContent = ln || ' '; t.append(sp); });
   n.append(t);
 }
+function boardAngle(value) {
+  const n = Number(value); if (!Number.isFinite(n)) return 0;
+  const a = ((Math.round(n * 10) / 10 % 360) + 360) % 360; return Math.round((a > 180 ? a - 360 : a) * 10) / 10 || 0;
+}
+function itemAngle(it) { return boardAngle(it && it.angle); }
+function setItemAngle(it, value) { const a = boardAngle(value); if (a) it.angle = a; else delete it.angle; return a; }
+function rotatePoint(x, y, cx, cy, angle) {
+  const t = angle * Math.PI / 180, co = Math.cos(t), si = Math.sin(t), dx = x - cx, dy = y - cy;
+  return [cx + co * dx - si * dy, cy + si * dx + co * dy];
+}
+function itemAabb(it) {
+  const a = it.txt === undefined ? itemAngle(it) * Math.PI / 180 : 0, co = Math.abs(Math.cos(a)), si = Math.abs(Math.sin(a));
+  const w = co * it.w + si * it.h, h = si * it.w + co * it.h, cx = it.x + it.w / 2, cy = it.y + it.h / 2;
+  return { x: cx - w / 2, y: cy - h / 2, w, h };
+}
 function itemGeo(n, it) {
-  if (it.txt === undefined) { n.setAttribute('x', it.x); n.setAttribute('y', it.y); n.setAttribute('width', it.w); n.setAttribute('height', it.h); return; }
+  if (it.txt === undefined) {
+    n.setAttribute('x', it.x); n.setAttribute('y', it.y); n.setAttribute('width', it.w); n.setAttribute('height', it.h);
+    const a = itemAngle(it); if (a) n.setAttribute('transform', `rotate(${a} ${r1(it.x + it.w / 2)} ${r1(it.y + it.h / 2)})`); else n.removeAttribute('transform');
+    return;
+  }
   const k = it.h / (textLines(it.txt).length * 120) || 1;
   n.setAttribute('transform', `translate(${it.x} ${it.y}) scale(${k})`);
   if (n.firstChild) n.firstChild.setAttribute('width', it.w / k);
@@ -3480,7 +3509,7 @@ function viewBoard() {
       <div class="b-colors">${B_COLORS.map(c => `<button class="b-color ${BV.color === c ? 'on' : ''}" data-act="b-color" data-v="${c}" style="--c:${c}" aria-label="Цвет"></button>`).join('')}</div>
       <div class="b-sizes">${B_SIZES.map((s, i) => `<button class="b-size ${BV.size === i ? 'on' : ''}" data-act="b-size" data-v="${i}" aria-label="Толщина"><i style="width:${4 + i * 5}px;height:${4 + i * 5}px"></i></button>`).join('')}</div>
     </div>` : ''}
-    ${READONLY ? '' : `<div class="b-panel b-seltools" id="b-seltools" hidden></div>`}
+    ${!READONLY || gtool ? `<div class="b-panel b-seltools" id="b-seltools" hidden></div>` : ''}
     <div class="b-panel b-zoom${solo && ONLINE ? ' b-info' : ''}">
       <button class="b-btn zm" data-act="b-zoom" data-v="out" title="Отдалить" aria-label="Отдалить">${ic('minus')}</button>
       <span id="bzoom" class="zm">100%</span>
@@ -3533,7 +3562,7 @@ function zoomAt(px, py, f) { const c = BV.cam, k = clamp(c.k * f, 0.05, 8); c.x 
 function boardBounds(b) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const add = (x, y) => { if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y; };
-  b.items.forEach(it => { add(it.x, it.y); add(it.x + it.w, it.y + it.h); });
+  b.items.forEach(it => { const r = itemAabb(it); add(r.x, r.y); add(r.x + r.w, r.y + r.h); });
   b.strokes.forEach(s => { for (let i = 0; i < s.p.length; i += 2) add(s.p[i], s.p[i + 1]); });
   return x0 === Infinity ? null : { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
 }
@@ -3573,21 +3602,26 @@ function boardSelUi() {
   const it = !boardRO() && selItem(), c = BV.cam;
   if (!it) { g.innerHTML = ''; if (bar) bar.hidden = true; return; }
   const h = 6 / c.k, corner = (n, x, y) => `<rect class="b-handle" data-h="${n}" x="${x - h}" y="${y - h}" width="${h * 2}" height="${h * 2}" stroke-width="${1.5 / c.k}"/>`;
+  const a = it.txt === undefined ? itemAngle(it) : 0;
+  if (a) g.setAttribute('transform', `rotate(${a} ${r1(it.x + it.w / 2)} ${r1(it.y + it.h / 2)})`); else g.removeAttribute('transform');
   g.innerHTML = `<rect class="b-outline" x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}" stroke-width="${1.5 / c.k}"/>` +
     (it.lock ? '' : corner('nw', it.x, it.y) + corner('ne', it.x + it.w, it.y) + corner('sw', it.x, it.y + it.h) + corner('se', it.x + it.w, it.y + it.h));
-  if (!bar) return;                             // игроку панель с «закрепить / удалить» не нужна
-  const isText = it.txt !== undefined, key = it.id + (it.lock ? 'L' : '') + (isText ? 'T' : '');
+  if (!bar) return;
+  const isText = it.txt !== undefined, guest = READONLY;
+  if (guest && (isText || it.lock)) { bar.hidden = true; return; }
+  const key = it.id + (it.lock ? 'L' : '') + (isText ? 'T' : '') + (guest ? 'G' : '');
   if (bar.hidden || bar.dataset.for !== key) {
     bar.dataset.for = key;
-    bar.innerHTML = `${isText && !it.lock ? `<button class="b-btn wide" data-act="b-text-edit" title="Изменить текст, шрифт или цвет (двойной щелчок по надписи)">${ic('edit')}<span>Изменить</span></button>` : ''}<button class="b-btn wide" data-act="b-lock" title="${it.lock ? 'Снова разрешить двигать картинку' : 'Закрепить, чтобы случайно не сдвинуть (удобно для карты)'}">${ic('lock')}<span>${it.lock ? 'Открепить' : 'Закрепить'}</span></button>
+    const turns = it.txt === undefined && !it.lock ? `<button class="b-btn" data-act="b-rotate" data-v="-15" title="Повернуть против часовой стрелки на 15°" aria-label="Повернуть влево на 15 градусов">${ic('rotate-left')}</button><button class="b-btn" data-act="b-rotate" data-v="15" title="Повернуть по часовой стрелке на 15°" aria-label="Повернуть вправо на 15 градусов">${ic('rotate-right')}</button>` : '';
+    bar.innerHTML = guest ? turns : `${isText && !it.lock ? `<button class="b-btn wide" data-act="b-text-edit" title="Изменить текст, шрифт или цвет (двойной щелчок по надписи)" aria-label="Изменить надпись">${ic('edit')}<span>Изменить</span></button>` : ''}<button class="b-btn wide" data-act="b-lock" title="${it.lock ? 'Снова разрешить двигать картинку' : 'Закрепить, чтобы случайно не сдвинуть (удобно для карты)'}" aria-label="${it.lock ? 'Открепить' : 'Закрепить'}">${ic('lock')}<span>${it.lock ? 'Открепить' : 'Закрепить'}</span></button>${turns}
       <button class="b-btn" data-act="b-order" data-v="front" title="Поверх остальных картинок" aria-label="На передний план">${ic('front')}</button>
       <button class="b-btn" data-act="b-order" data-v="back" title="Под остальные картинки" aria-label="На задний план">${ic('back')}</button>
       <button class="b-btn danger" data-act="b-remove" title="Убрать с доски (Delete)" aria-label="Убрать с доски">${ic('trash')}</button>`;
   }
   bar.hidden = false;
-  const r = boardRect(), w = bar.offsetWidth || 220;
-  bar.style.left = clamp(c.x + (it.x + it.w / 2) * c.k - w / 2, 8, Math.max(8, r.width - w - 8)) + 'px';
-  bar.style.top = clamp(c.y + it.y * c.k - 54, 62, Math.max(62, r.height - 60)) + 'px';
+  const r = boardRect(), w = bar.offsetWidth || 220, box = itemAabb(it);
+  bar.style.left = clamp(c.x + (box.x + box.w / 2) * c.k - w / 2, 8, Math.max(8, r.width - w - 8)) + 'px';
+  bar.style.top = clamp(c.y + box.y * c.k - 54, 62, Math.max(62, r.height - 60)) + 'px';
 }
 function setTool(v) {
   if (boardRO()) return; BV.tool = v; if (v !== 'move') BV.sel = null;
@@ -3627,7 +3661,7 @@ function eraseAt(x, y) {
 }
 /* Начало сдвига: у ведущего — снимок для «Отменить», у игрока — прежнее место картинки */
 function dragStart(d, node) {
-  const it = d.it; if (READONLY) d.from = { id: it.id, x: it.x, y: it.y, w: it.w, h: it.h }; else boardSnap();
+  const it = d.it; if (READONLY) d.from = { id: it.id, x: it.x, y: it.y, w: it.w, h: it.h, angle: itemAngle(it) }; else boardSnap();
   if (node) { node.classList.add('drag'); d.dn = node; }
 }
 function startPan(e) { BV.drag = { type: 'pan', sx: e.clientX, sy: e.clientY, cx: BV.cam.x, cy: BV.cam.y }; $('#board').classList.add('panning'); }
@@ -3653,7 +3687,11 @@ function bDown(e) {
   if (BV.tool === 'erase') { BV.drag = { type: 'erase' }; return eraseAt(x, y); }
   if (BV.tool === 'text') { BV.pts.delete(e.pointerId); try { e.currentTarget.releasePointerCapture(e.pointerId); } catch (err) { /* не страшно */ } return openBoardText(null, [x, y]); }
   const h = e.target.closest('[data-h]'), cur = selItem();
-  if (h && cur) { BV.drag = { type: 'resize', it: cur, h: h.dataset.h, w: cur.w, h0: cur.h, ax: h.dataset.h.includes('w') ? cur.x + cur.w : cur.x, ay: h.dataset.h.includes('n') ? cur.y + cur.h : cur.y }; return; }
+  if (h && cur) {
+    const hx = h.dataset.h, ax = hx.includes('w') ? cur.x + cur.w : cur.x, ay = hx.includes('n') ? cur.y + cur.h : cur.y;
+    const anchor = rotatePoint(ax, ay, cur.x + cur.w / 2, cur.y + cur.h / 2, itemAngle(cur));
+    BV.drag = { type: 'resize', it: cur, h: hx, w: cur.w, h0: cur.h, ax: anchor[0], ay: anchor[1], angle: itemAngle(cur) }; return;
+  }
   const node = e.target.closest('#bitems [data-id]'), it = node && BV.b.items.find(i => i.id === node.dataset.id);
   if (!it) { BV.sel = null; boardSelUi(); return startPan(e); }
   BV.sel = it.id; boardSelUi();
@@ -3687,8 +3725,13 @@ function bMove(e) {
   }
   if (d.type === 'resize') {
     if (!d.moved) { d.moved = true; dragStart(d, $(`#bitems [data-id="${d.it.id}"]`)); }
-    const it = d.it, sc = Math.max(Math.abs(x - d.ax) / d.w, Math.abs(y - d.ay) / d.h0, 24 / c.k / Math.max(d.w, d.h0));
-    it.w = r1(d.w * sc); it.h = r1(d.h0 * sc); it.x = r1(d.h.includes('w') ? d.ax - it.w : d.ax); it.y = r1(d.h.includes('n') ? d.ay - it.h : d.ay);
+    const it = d.it, t = -d.angle * Math.PI / 180, co = Math.cos(t), si = Math.sin(t), dx = x - d.ax, dy = y - d.ay;
+    const lx = co * dx - si * dy, ly = si * dx + co * dy;
+    const sc = Math.max(Math.abs(lx) / d.w, Math.abs(ly) / d.h0, 24 / c.k / Math.max(d.w, d.h0));
+    it.w = r1(d.w * sc); it.h = r1(d.h0 * sc);
+    const ax = d.h.includes('w') ? it.w : 0, ay = d.h.includes('n') ? it.h : 0, ox = ax - it.w / 2, oy = ay - it.h / 2;
+    const rr = d.angle * Math.PI / 180, rc = Math.cos(rr), rs = Math.sin(rr);
+    it.x = r1(d.ax - it.w / 2 - (rc * ox - rs * oy)); it.y = r1(d.ay - it.h / 2 - (rs * ox + rc * oy));
     const node = $(`#bitems [data-id="${it.id}"]`);
     if (node) itemGeo(node, it);
     Live.btick(BV.b, it); boardSelUi();
@@ -3710,7 +3753,7 @@ function bUp(e) {
   else if ((d.type === 'move' || d.type === 'resize') && d.moved) {
     boardSelUi(); const it = d.it;
     if (!READONLY) return boardTouch();
-    if (!Live.gop({ k: 'move', b: BV.b.id, it: { id: it.id, x: it.x, y: it.y, w: it.w, h: it.h } }, { k: 'move', b: BV.b.id, it: d.from })) { Object.assign(it, d.from); boardDraw(); }
+    if (!Live.gop({ k: 'move', b: BV.b.id, it: { id: it.id, x: it.x, y: it.y, w: it.w, h: it.h, angle: itemAngle(it) } }, { k: 'move', b: BV.b.id, it: d.from })) { Object.assign(it, d.from); setItemAngle(it, d.from.angle); boardDraw(); }
   }
 }
 const imgSize = src => new Promise((res, rej) => { const im = new Image(); im.onload = () => res({ w: im.naturalWidth || 400, h: im.naturalHeight || 300 }); im.onerror = () => rej(new Error('decode')); im.src = src; });
@@ -4160,7 +4203,10 @@ function cleanItem(o) {
   const x = fin(o.x), y = fin(o.y), w = fin(o.w), h = fin(o.h); if (x === null || y === null || !w || !h || w <= 0 || h <= 0) return null;
   let it;
   if (isText) { const txt = cleanText(o.txt); if (!txt.trim()) return null; it = { id: o.id, txt, f: B_FONTS.some(f => f.id === o.f) ? o.f : B_FONTS[0].id, c: /^#[0-9a-fA-F]{6}$/.test(o.c) ? o.c : B_COLORS[5], x, y, w, h }; }
-  else it = { id: o.id, img: o.img, x, y, w, h };
+  else {
+    it = { id: o.id, img: o.img, x, y, w, h };
+    if (o.angle != null) { const a = fin(o.angle); if (a === null || Math.abs(a) > 36000) return null; if (boardAngle(a)) it.angle = boardAngle(a); }
+  }
   if (o.lock) it.lock = true; return it;
 }
 const fnv = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36); };
@@ -4318,11 +4364,14 @@ const Live = {
     if (!keep) { clearTimeout(this.tkT); this.tkT = 0; this.tk = null; clearTimeout(this.pnT); this.pnT = 0; this.pn = null; }
     const sk = b.strokes.map(shash), add = [];
     if (withNew) b.strokes.forEach((st, i) => { if (!this.sent.has(sk[i])) { this.sent.add(sk[i]); add.push(st); } });
-    this.bmsg({ t: 'b', b: b.id, c: b.campaignId, n: b.name, at: this.clock(), items: b.items.map(it => it.txt !== undefined ? { id: it.id, txt: it.txt, f: it.f, c: it.c, x: it.x, y: it.y, w: it.w, h: it.h, lock: it.lock ? 1 : 0 } : { id: it.id, img: it.img, x: it.x, y: it.y, w: it.w, h: it.h, lock: it.lock ? 1 : 0 }), sk, add, ack: this.acks.slice(-40) });
+    this.bmsg({ t: 'b', b: b.id, c: b.campaignId, n: b.name, at: this.clock(), items: b.items.map(it => {
+      const o = it.txt !== undefined ? { id: it.id, txt: it.txt, f: it.f, c: it.c, x: it.x, y: it.y, w: it.w, h: it.h, lock: it.lock ? 1 : 0 } : { id: it.id, img: it.img, x: it.x, y: it.y, w: it.w, h: it.h, lock: it.lock ? 1 : 0 };
+      if (it.txt === undefined && itemAngle(it)) o.angle = itemAngle(it); return o;
+    }), sk, add, ack: this.acks.slice(-40) });
   },
   btick(b, it) {
     if (!this.canPub(b)) return;
-    this.tk = { t: 'i', b: b.id, it: { id: it.id, x: it.x, y: it.y, w: it.w, h: it.h } };
+    this.tk = { t: 'i', b: b.id, it: { id: it.id, x: it.x, y: it.y, w: it.w, h: it.h, angle: itemAngle(it) } };
     if (!this.tkT) this.tkT = setTimeout(() => { this.tkT = 0; this.tkLast = Date.now(); if (this.tk) { this.bmsg({ ...this.tk, at: this.clock() }); this.tk = null; } }, Math.max(0, 90 - (Date.now() - this.tkLast)));
   },
   bpen(b, d) {
@@ -4409,6 +4458,7 @@ const Live = {
       if (!it || !n || (it.lock && !p.o) || (BV.drag && BV.drag.it && BV.drag.it.id === it.id)) return;
       it.x = n.x; it.y = n.y; it.w = n.w; it.h = n.h;
       const node = this.onBoard(b) && [...$('#bitems').children].find(x => x.dataset.id === it.id);
+      if (p.it.angle !== undefined) setItemAngle(it, n.angle);
       if (node) { itemGeo(node, it); boardSelUi(); }
     } else if (p.t === 'p' && this.onBoard(b)) {
       const id = 'bpen-' + p.u, st = Array.isArray(p.p) && p.p.length >= 2 && cleanStroke(p); let el = document.getElementById(id);
@@ -5453,6 +5503,12 @@ const ACT = {
   'b-journal': () => boardJournal(),
   'b-pick': el => { closeDlg(); boardPlace(el.dataset.id); },
   'b-undo': () => boardUndo(),
+  'b-rotate': el => {
+    const it = selItem(), b = BV.b; if (!it || it.txt !== undefined || it.lock) return;
+    const from = itemAngle(it), to = boardAngle(from + (+el.dataset.v || 0)); if (from === to) return;
+    if (READONLY) { Live.gop({ k: 'rotate', b: b.id, it: { id: it.id, angle: to } }, { k: 'rotate', b: b.id, it: { id: it.id, angle: from } }); return; }
+    boardSnap(); setItemAngle(it, to); boardDraw(); boardTouch();
+  },
   'b-clear': async () => {
     if (!BV.b.strokes.length) return toast('Линий на доске нет');
     if (await confirmDialog('Стереть все линии на этой доске? Картинки останутся. Если передумаете, нажмите «Отменить».', 'Стереть')) { boardSnap(); BV.b.strokes = []; boardDraw(); boardTouch(); }
@@ -5852,7 +5908,7 @@ Object.assign(ACT, {
   },
 });
 
-const EDIT_ACTS = new Set(['gear-demo', 'new', 'edit', 'edit-campaign', 'new-campaign', 'del-campaign', 'create-menu', 'export', 'import', 'share', 'share-go', 'publish', 'publish-go', 'copy-link', 'owner-logout', 'sync-retry', 'bg', 'bg-set', 'bg-dim', 'bg-upload', 'b-tool', 'b-color', 'b-size', 'b-add-menu', 'b-upload', 'b-journal', 'b-pick', 'b-undo', 'b-clear', 'b-new', 'b-settings', 'b-save', 'b-del', 'b-lock', 'b-order', 'b-remove', 'sh-edit', 'sh-menu', 'sh-secret', 'sh-tpl', 'sh-add-row', 'sh-del-row', 'sh-add-block', 'sh-del-block', 'sh-move-block', 'sh-numbered', 'sh-box', 'sh-box-n', 'sh-step', 'sh-cast-menu', 'sh-cast-toggle', 'fp-step', 'fp-make', 'rel-add', 'rel-del', 'pf-add', 'place-menu', 'place-toggle', 'fp-img', 'fp-img-clear', 'sh-stack']);
+const EDIT_ACTS = new Set(['gear-demo', 'new', 'edit', 'edit-campaign', 'new-campaign', 'del-campaign', 'create-menu', 'export', 'import', 'share', 'share-go', 'publish', 'publish-go', 'copy-link', 'owner-logout', 'sync-retry', 'bg', 'bg-set', 'bg-dim', 'bg-upload', 'b-tool', 'b-color', 'b-size', 'b-add-menu', 'b-upload', 'b-journal', 'b-pick', 'b-undo', 'b-clear', 'b-new', 'b-settings', 'b-save', 'b-del', 'b-lock', 'b-order', 'b-remove', 'b-rotate', 'sh-edit', 'sh-menu', 'sh-secret', 'sh-tpl', 'sh-add-row', 'sh-del-row', 'sh-add-block', 'sh-del-block', 'sh-move-block', 'sh-numbered', 'sh-box', 'sh-box-n', 'sh-step', 'sh-cast-menu', 'sh-cast-toggle', 'fp-step', 'fp-make', 'rel-add', 'rel-del', 'pf-add', 'place-menu', 'place-toggle', 'fp-img', 'fp-img-clear', 'sh-stack']);
 
 document.addEventListener('click', e => {
   if (menuEl && !e.target.closest('.menu') && !e.target.closest('[data-act$="-menu"]')) closeMenu();
