@@ -597,13 +597,16 @@ a.btn { text-decoration: none; }
 }
 .bsvg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; outline: none; }
 .board.panning .bsvg, .board.space.panning .bsvg { cursor: grabbing; }
-.board[data-tool="pen"] .bsvg { cursor: crosshair; }
+.board[data-tool="pen"] .bsvg, .board[data-tool="line"] .bsvg, .board[data-tool="rect"] .bsvg, .board[data-tool="oval"] .bsvg { cursor: crosshair; }
 .board[data-tool="erase"] .bsvg { cursor: cell; }
 .board.space .bsvg { cursor: grab; }
 .b-dot { fill: var(--border); }
 #bstrokes path { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
-#bitems image, #bitems rect { pointer-events: none; }
-.board[data-tool="move"] #bitems image, .board[data-tool="move"] #bitems rect { pointer-events: all; cursor: move; }
+#bitems image, #bitems rect, #bitems line, #bitems ellipse { pointer-events: none; }
+.board[data-tool="move"] #bitems image, .board[data-tool="move"] #bitems rect, .board[data-tool="move"] #bitems line, .board[data-tool="move"] #bitems ellipse { pointer-events: all; cursor: move; }
+.b-stroke-selected { filter: drop-shadow(0 0 3px var(--accent)); }
+.b-shape-live { fill: none; stroke: var(--accent); stroke-width: 3px; stroke-dasharray: 6 5; stroke-linecap: round; pointer-events: none; }
+.b-marquee { fill: var(--accent-soft); fill-opacity: .38; stroke: var(--accent); stroke-dasharray: 5 4; pointer-events: none; }
 .board.space #bitems image { cursor: grab; }
 .b-miss { fill: var(--surface-2); stroke: var(--border); stroke-dasharray: 8 6; }
 /* Надписи на доске */
@@ -1747,6 +1750,9 @@ const ICON = {
   undo: '<path d="M5 9h9a5 5 0 0 1 0 10H9"/><path d="M9 5 5 9l4 4"/>',
   'rotate-left': '<path d="M4 8V3m0 5h5"/><path d="M4 8a8 8 0 1 1-1 8"/>',
   'rotate-right': '<path d="M20 8V3m0 5h-5"/><path d="M20 8a8 8 0 1 0 1 8"/>',
+  line: '<path d="M5 19 19 5"/>',
+  rect: '<rect x="4" y="5" width="16" height="14" rx="1"/>',
+  oval: '<ellipse cx="12" cy="12" rx="8.5" ry="6.5"/>',
   minus: '<path d="M5 12h14"/>',
   fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   dice: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12h7M12 8.5v7"/>',
@@ -2717,7 +2723,7 @@ function processImage(file, MAX = 1600, quality = 0.86) {
   });
 }
 /* Картинка игрока: уменьшенная и в том виде, в котором её можно передать ведущему по прямой связи */
-const BUILD = 124;   // номер сборки: ведущий сообщает его игрокам; при несовпадении игрок видит совет обновить страницу. Менять при каждой правке обмена по сети
+const BUILD = 126;   // номер сборки: ведущий сообщает его игрокам; при несовпадении игрок видит совет обновить страницу. Менять при каждой правке обмена по сети
 const BLANK_IMG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOoaOpxAwAEyQHNbJ6SYgAAAABJRU5ErkJggg==';   // место под картинку игрока, пока до ведущего не дошла даже уменьшенная копия
 function reencode(src, MAX, q) {
   return new Promise((res, rej) => {
@@ -3284,30 +3290,70 @@ function publishDone(r) {
    Записывать в журнал может только ведущий. Поэтому правки игрока уходят ведущему по прямой связи, его браузер применяет их,
    рассылает всем и сохраняет. Пока сайт у ведущего закрыт, игроки только смотрят. */
 let HOSTED = false;                                   // игрок: ведущий сейчас на связи
-const GUEST_ACTS = new Set(['b-tool', 'b-color', 'b-size', 'b-undo', 'b-rotate', 'b-upload', 'sh-menu', 'sh-tpl', 'fp-img', 'fp-img-clear', 'sh-edit', 'sh-add-row', 'sh-del-row', 'sh-add-block', 'sh-del-block', 'sh-move-block', 'sh-numbered', 'sh-box', 'sh-box-n', 'sh-step', 'fp-step', 'fp-make', 'pf-add', 'sh-stack']);
+const GUEST_ACTS = new Set(['b-tool', 'b-color', 'b-size', 'b-undo', 'b-rotate', 'b-remove', 'b-upload', 'sh-menu', 'sh-tpl', 'fp-img', 'fp-img-clear', 'sh-edit', 'sh-add-row', 'sh-del-row', 'sh-add-block', 'sh-del-block', 'sh-move-block', 'sh-numbered', 'sh-box', 'sh-box-n', 'sh-step', 'fp-step', 'fp-make', 'pf-add', 'sh-stack']);
 const boardRO = () => READONLY && !(HOSTED && !!BV.b && S.boards.includes(BV.b));
 const sheetRO = () => READONLY && !HOSTED;
 const sheetTyping = () => { const a = document.activeElement; return !!a && !!a.dataset && !!a.dataset.sf; };
-/* Одно действие на доске: сдвиг картинки, новые линии, стирание. Одинаково применяется у игрока и у ведущего. */
+/* Одно действие на доске: движение, копирование, группа, новые линии. Одинаково применяется у игрока и у ведущего. */
 function applyOp(b, op) {
   if (op.k === 'move') {
-    const it = b.items.find(x => x.id === (op.it && op.it.id)), n = it && cleanItem({ ...op.it, img: '-' });
+    const it = b.items.find(x => x.id === (op.it && op.it.id)), n = it && cleanItem({ ...it, ...op.it });
     const hasAngle = !!(op.it && Object.prototype.hasOwnProperty.call(op.it, 'angle')), angle = hasAngle && n ? boardAngle(n.angle) : itemAngle(it);
     if (!it || it.lock || !n || (it.x === n.x && it.y === n.y && it.w === n.w && it.h === n.h && (!hasAngle || itemAngle(it) === angle))) return false;
-    it.x = n.x; it.y = n.y; it.w = n.w; it.h = n.h; if (hasAngle) setItemAngle(it, angle); return true;
+    applyItemSnapshot(it, op.it); return true;
   }
   if (op.k === 'rotate') {
     const it = b.items.find(x => x.id === (op.it && op.it.id)), raw = op.it && op.it.angle;
-    if (!it || it.txt !== undefined || it.lock || typeof raw !== 'number' || !Number.isFinite(raw) || Math.abs(raw) > 360) return false;
+    if (!it || it.lock || typeof raw !== 'number' || !Number.isFinite(raw) || Math.abs(raw) > 360) return false;
     const angle = boardAngle(raw); if (itemAngle(it) === angle) return false; setItemAngle(it, angle); return true;
+  }
+  if (op.k === 'xform') {
+    let changed = false;
+    for (const raw of (Array.isArray(op.its) ? op.its.slice(0, 200) : [])) {
+      const it = b.items.find(x => x.id === (raw && raw.id));
+      if (it && !it.lock && applyItemSnapshot(it, raw)) changed = true;
+    }
+    for (const raw of (Array.isArray(op.ss) ? op.ss.slice(0, 200) : [])) {
+      const i = raw && Number.isInteger(+raw.i) ? +raw.i : -1, st = cleanStroke(raw && raw.s);
+      if (i >= 0 && i < b.strokes.length && st) { b.strokes[i] = st; changed = true; }
+    }
+    return changed;
+  }
+  if (op.k === 'groupAdd') {
+    if (b.items.length >= 600) return false;
+    const items = (Array.isArray(op.items) ? op.items.slice(0, 100) : []).map(entry => ({ entry, raw: entry && entry.it ? entry.it : entry, at: entry && Number.isInteger(+entry.at) ? +entry.at : null }))
+      .sort((a, z) => (a.at == null ? b.items.length : a.at) - (z.at == null ? b.items.length : z.at));
+    let changed = false;
+    for (const x of items) {
+      const n = cleanItem(x.raw); if (!n || b.items.some(it => it.id === n.id) || (n.txt === undefined && !n.shape && !IMG[n.img]) || b.items.length >= 600) continue;
+      delete n.lock; const at = x.at == null ? b.items.length : clamp(x.at, 0, b.items.length); b.items.splice(at, 0, n); changed = true;
+    }
+    const strokes = (Array.isArray(op.ss) ? op.ss.slice(0, 100) : []).map(entry => ({ entry, raw: entry && entry.s ? entry.s : entry, at: entry && Number.isInteger(+entry.at) ? +entry.at : null }))
+      .sort((a, z) => (a.at == null ? b.strokes.length : a.at) - (z.at == null ? b.strokes.length : z.at));
+    for (const x of strokes) {
+      const st = cleanStroke(x.raw); if (!st || b.strokes.length >= 20000) continue;
+      const at = x.at == null ? b.strokes.length : clamp(x.at, 0, b.strokes.length); b.strokes.splice(at, 0, st); changed = true;
+    }
+    return changed;
+  }
+  if (op.k === 'groupDel') {
+    let changed = false;
+    for (const id of (Array.isArray(op.ids) ? op.ids.slice(0, 200) : [])) {
+      const i = b.items.findIndex(it => it.id === id); if (i >= 0 && !b.items[i].lock) { b.items.splice(i, 1); changed = true; }
+    }
+    const ss = (Array.isArray(op.ss) ? op.ss.slice(0, 200) : []).filter(x => x && Number.isInteger(+x.i)).sort((a, z) => +z.i - +a.i);
+    for (const x of ss) {
+      const i = +x.i; if (i >= 0 && i < b.strokes.length && (!x.h || shash(b.strokes[i]) === x.h)) { b.strokes.splice(i, 1); changed = true; }
+    }
+    return changed;
   }
   if (op.k === 'line') {
     const have = new Set(b.strokes.map(shash)); let ch = false;
     for (const raw of (Array.isArray(op.ss) ? op.ss.slice(0, 400) : [])) { const st = cleanStroke(raw); if (st && !have.has(shash(st))) { b.strokes.push(st); have.add(shash(st)); ch = true; } }
     return ch;
   }
-  if (op.k === 'add') {                               // игрок положил картинку; сама картинка к этому времени уже у ведущего
-    const n = cleanItem(op.it); if (!n || (n.txt === undefined && !IMG[n.img]) || b.items.length >= 600 || b.items.some(x => x.id === n.id)) return false;
+  if (op.k === 'add') {                               // игрок положил картинку или фигуру; сама картинка уже у ведущего
+    const n = cleanItem(op.it); if (!n || (n.txt === undefined && !n.shape && !IMG[n.img]) || b.items.length >= 600 || b.items.some(x => x.id === n.id)) return false;
     delete n.lock; b.items.push(n); return true;
   }
   if (op.k === 'text') {                              // игрок изменил надпись: текст, шрифт, цвет
@@ -3329,15 +3375,15 @@ function applyOp(b, op) {
 function hostUi() {
   const el = $('#board'); if (!el) return;
   const ro = boardRO(), gt = $('#b-gtools'), pen = $('#b-pen');
-  if (ro) BV.sel = null;
-  el.dataset.tool = ro ? 'move' : BV.tool; if (gt) gt.hidden = ro; if (pen) pen.hidden = ro || BV.tool !== 'pen';
+  if (ro) clearSelection();
+  el.dataset.tool = ro ? 'move' : BV.tool; if (gt) gt.hidden = ro; if (pen) pen.hidden = ro || !['pen', 'line', 'rect', 'oval'].includes(BV.tool);
   boardChrome(); boardSelUi();
   if (sheetTyping()) $$('.sh-win').forEach(w => { w.dataset.stale = '1'; }); else winsRender();
   fateRender();
 }
 
 /* ═════════ Доска: картинки, маркер и кубики FATE ═════════ */
-const BV = { ids: {}, cams: {}, b: null, cam: null, tool: 'move', color: '#e5484d', size: 1, sel: null, undo: [], gundo: [], blank: null, drag: null, pts: new Map(), space: false, mod: 0, rolls: [], roll: 0, log: false, secret: false };
+const BV = { ids: {}, cams: {}, b: null, cam: null, tool: 'move', color: '#e5484d', size: 1, sel: null, selSet: [], clip: null, clipPending: false, clipTimer: 0, undo: [], gundo: [], blank: null, drag: null, pts: new Map(), space: false, mod: 0, rolls: [], roll: 0, log: false, secret: false };
 const B_COLORS = ['#e5484d', '#f2a33c', '#f2d94c', '#3fb86b', '#4a9df0', '#f4f1e8', '#17171a'];
 const B_SIZES = [2.5, 5, 11];
 /* Надписи на доске. Все шрифты, кроме первого, встроены в файл сайта и содержат и латиницу, и кириллицу. */
@@ -3375,18 +3421,31 @@ function rotatePoint(x, y, cx, cy, angle) {
   return [cx + co * dx - si * dy, cy + si * dx + co * dy];
 }
 function itemAabb(it) {
-  const a = it.txt === undefined ? itemAngle(it) * Math.PI / 180 : 0, co = Math.abs(Math.cos(a)), si = Math.abs(Math.sin(a));
-  const w = co * it.w + si * it.h, h = si * it.w + co * it.h, cx = it.x + it.w / 2, cy = it.y + it.h / 2;
+  const a = itemAngle(it) * Math.PI / 180, co = Math.abs(Math.cos(a)), si = Math.abs(Math.sin(a));
+  let w = co * it.w + si * it.h, h = si * it.w + co * it.h;
+  const pad = it.shape ? (+it.sw || 3) / 2 : 0; w += pad * 2; h += pad * 2;
+  const cx = it.x + it.w / 2, cy = it.y + it.h / 2;
   return { x: cx - w / 2, y: cy - h / 2, w, h };
 }
 function itemGeo(n, it) {
+  if (it.shape) {
+    if (it.shape === 'line') {
+      n.setAttribute('x1', it.x + (it.flipX ? it.w : 0)); n.setAttribute('y1', it.y + (it.flipY ? it.h : 0));
+      n.setAttribute('x2', it.x + (it.flipX ? 0 : it.w)); n.setAttribute('y2', it.y + (it.flipY ? 0 : it.h));
+    } else if (it.shape === 'oval') { n.setAttribute('cx', it.x + it.w / 2); n.setAttribute('cy', it.y + it.h / 2); n.setAttribute('rx', it.w / 2); n.setAttribute('ry', it.h / 2); }
+    else { n.setAttribute('x', it.x); n.setAttribute('y', it.y); n.setAttribute('width', it.w); n.setAttribute('height', it.h); }
+    n.setAttribute('fill', 'none'); n.setAttribute('stroke', it.c); n.setAttribute('stroke-width', it.sw);
+    n.setAttribute('stroke-linecap', 'round'); n.setAttribute('stroke-linejoin', 'round');
+    const a = itemAngle(it); if (a) n.setAttribute('transform', `rotate(${a} ${r1(it.x + it.w / 2)} ${r1(it.y + it.h / 2)})`); else n.removeAttribute('transform');
+    return;
+  }
   if (it.txt === undefined) {
     n.setAttribute('x', it.x); n.setAttribute('y', it.y); n.setAttribute('width', it.w); n.setAttribute('height', it.h);
     const a = itemAngle(it); if (a) n.setAttribute('transform', `rotate(${a} ${r1(it.x + it.w / 2)} ${r1(it.y + it.h / 2)})`); else n.removeAttribute('transform');
     return;
   }
-  const k = it.h / (textLines(it.txt).length * 120) || 1;
-  n.setAttribute('transform', `translate(${it.x} ${it.y}) scale(${k})`);
+  const k = it.h / (textLines(it.txt).length * 120) || 1, a = itemAngle(it);
+  n.setAttribute('transform', `${a ? `rotate(${a} ${r1(it.x + it.w / 2)} ${r1(it.y + it.h / 2)}) ` : ''}translate(${it.x} ${it.y}) scale(${k})`);
   if (n.firstChild) n.firstChild.setAttribute('width', it.w / k);
 }
 async function textWidth(txt, fid) {
@@ -3430,11 +3489,11 @@ async function btSave() {
   if (READONLY) {                              // игрок: надпись встаёт у него сразу, ведущему уходит действие
     if (cur) { const was = { id: cur.id, txt: cur.txt, f: cur.f, c: cur.c, w: cur.w, h: cur.h }; Live.gop({ k: 'text', b: b.id, it: { id: it.id, txt, f: it.f, c: it.c, w: it.w, h: it.h } }, { k: 'text', b: b.id, it: was }); }
     else if (!Live.gop({ k: 'add', b: b.id, it }, { k: 'del', b: b.id, it: { id: it.id } })) return;
-    BV.sel = it.id; setTool('move'); boardDraw(); return;
+    setSelection([refItem(it.id)]); setTool('move'); boardDraw(); return;
   }
   boardSnap();
   if (cur) Object.assign(cur, { txt, f: it.f, c: it.c, w: it.w, h: it.h }); else b.items.push(it);
-  BV.sel = it.id; setTool('move'); boardDraw(); boardTouch();
+  setSelection([refItem(it.id)]); setTool('move'); boardDraw(); boardTouch();
 }
 const LADDER = { 8: 'Легендарный', 7: 'Эпический', 6: 'Фантастический', 5: 'Великолепный', 4: 'Отличный', 3: 'Хороший', 2: 'Неплохой', 1: 'Средний', 0: 'Посредственный', '-1': 'Плохой', '-2': 'Ужасный' };
 /* В оформлении «Лето» подписи к броскам — словечки начала 90-х; числа и правила те же. */
@@ -3464,11 +3523,11 @@ function boardUndo() {
   const b = BV.b; if (!b || boardRO()) return;
   if (READONLY) {                              // игрок отменяет своё последнее действие: ведущему уходит обратное
     const inv = BV.gundo.pop(); if (!inv || inv.b !== b.id) { BV.gundo = []; return toast('Отменять больше нечего'); }
-    Live.gop(inv); return;
+    clearSelection(); Live.gop(inv); return;
   }
   const last = BV.undo.pop(); if (!last) return toast('Отменять больше нечего');
   const u = JSON.parse(last); if (u.id !== b.id) return;
-  b.items = u.items; b.strokes = u.strokes; BV.sel = null; boardDraw(); boardTouch();
+  b.items = u.items; b.strokes = u.strokes; clearSelection(); boardDraw(); boardTouch();
 }
 
 function viewBoard() {
@@ -3480,9 +3539,9 @@ function viewBoard() {
     <svg class="bsvg" id="bsvg" xmlns="http://www.w3.org/2000/svg">
       <defs><pattern id="bdots" width="28" height="28" patternUnits="userSpaceOnUse"><circle cx="1.2" cy="1.2" r="1.2" class="b-dot"/></pattern></defs>
       <rect id="bgrid" width="100%" height="100%" fill="url(#bdots)"/>
-      <g id="bworld"><g id="bitems"></g><g id="bstrokes"></g><g id="bsel"></g></g>
+      <g id="bworld"><g id="bitems"></g><g id="bstrokes"></g><g id="bsel"></g><g id="bmarquee"></g><g id="bpreview"></g></g>
     </svg>
-    <div class="b-empty" id="b-empty" hidden>${READONLY ? `<h3>Доска пока пустая</h3><p>Когда ведущий что-нибудь на неё добавит, это появится здесь. Пока ведущий на связи, картинку можно добавить и самому: кнопкой слева, перетащив её сюда или вставив из буфера (Ctrl+V). Кубики можно бросать уже сейчас.</p>` : `<h3>Это доска</h3><p>Перетащите сюда картинку, вставьте её из буфера (Ctrl+V) или нажмите кнопку с картинкой слева. Картинки можно двигать и растягивать, поверх — рисовать маркером. Колесо мыши приближает, пустое место тянется, как лист.</p>`}</div>
+    <div class="b-empty" id="b-empty" hidden>${READONLY ? `<h3>Доска пока пустая</h3><p>Когда ведущий что-нибудь на неё добавит, это появится здесь. Пока ведущий на связи, картинку можно добавить и самому: кнопкой слева, перетащив её сюда или вставив из буфера (Ctrl+V). Выделяйте несколько объектов правой рамкой или Ctrl-кликом.</p>` : `<h3>Это доска</h3><p>Перетащите сюда картинку, вставьте её из буфера (Ctrl+V) или нажмите кнопку с картинкой слева. Рисуйте маркером, линией, прямоугольником или овалом. Ctrl-клик добавляет объект в выделение, правая кнопка мыши рисует рамку. Колесо приближает, пустое место тянется, как лист.</p>`}</div>
     <div class="dice-stage" id="dice-stage"></div>
     <div id="b-wins"></div>
     ${railHtml()}
@@ -3494,18 +3553,20 @@ function viewBoard() {
     </div>
     ${gtool ? `<div class="b-panel b-tools" id="b-gtools" ${ro ? 'hidden' : ''}>
       ${tool('move', 'cursor', 'Двигать картинки и лист', 'V')}${tool('pen', 'pen', 'Маркер', 'M')}${tool('erase', 'eraser', 'Ластик: стирает линии', 'E')}${tool('text', 'text', 'Надпись: щёлкните по доске там, где она нужна', 'T')}
+      ${tool('line', 'line', 'Линия')}${tool('rect', 'rect', 'Прямоугольник')}${tool('oval', 'oval', 'Овал')}
       <i class="b-sep"></i>
       <button class="b-btn" data-act="b-upload" title="Добавить картинку с компьютера. Ещё её можно перетащить на доску или вставить из буфера (Ctrl+V)" aria-label="Добавить картинку">${ic('image')}</button>
       <button class="b-btn" data-act="b-undo" title="Отменить моё последнее действие (Ctrl+Z)" aria-label="Отменить">${ic('undo')}</button>
     </div>` : ''}
     ${READONLY ? '' : `<div class="b-panel b-tools">
       ${tool('move', 'cursor', 'Двигать картинки и лист', 'V')}${tool('pen', 'pen', 'Маркер', 'M')}${tool('erase', 'eraser', 'Ластик: стирает линии', 'E')}${tool('text', 'text', 'Надпись: щёлкните по доске там, где она нужна', 'T')}
+      ${tool('line', 'line', 'Линия')}${tool('rect', 'rect', 'Прямоугольник')}${tool('oval', 'oval', 'Овал')}
       <i class="b-sep"></i>
       <button class="b-btn" data-act="b-add-menu" title="Добавить картинку" aria-label="Добавить картинку">${ic('image')}</button>
       <button class="b-btn" data-act="b-undo" title="Отменить (Ctrl+Z)" aria-label="Отменить">${ic('undo')}</button>
       <button class="b-btn" data-act="b-clear" title="Стереть все линии" aria-label="Стереть все линии">${ic('trash')}</button>
     </div>`}
-    ${!READONLY || gtool ? `<div class="b-panel b-pen" id="b-pen" ${BV.tool === 'pen' && !ro ? '' : 'hidden'}>
+    ${!READONLY || gtool ? `<div class="b-panel b-pen" id="b-pen" ${['pen', 'line', 'rect', 'oval'].includes(BV.tool) && !ro ? '' : 'hidden'}>
       <div class="b-colors">${B_COLORS.map(c => `<button class="b-color ${BV.color === c ? 'on' : ''}" data-act="b-color" data-v="${c}" style="--c:${c}" aria-label="Цвет"></button>`).join('')}</div>
       <div class="b-sizes">${B_SIZES.map((s, i) => `<button class="b-size ${BV.size === i ? 'on' : ''}" data-act="b-size" data-v="${i}" aria-label="Толщина"><i style="width:${4 + i * 5}px;height:${4 + i * 5}px"></i></button>`).join('')}</div>
     </div>` : ''}
@@ -3530,7 +3591,7 @@ function viewBoard() {
 }
 function boardMount() {
   const el = $('#board'); if (!el) return;
-  const b = curBoard(); if (!BV.b || BV.b.id !== b.id) { BV.undo = []; BV.sel = null; }
+  const b = curBoard(); if (!BV.b || BV.b.id !== b.id) { BV.undo = []; clearSelection(); }
   BV.b = b; BV.drag = null; BV.pts.clear();
   const svg = $('#bsvg');
   svg.addEventListener('pointerdown', bDown); svg.addEventListener('pointermove', bMove);
@@ -3578,15 +3639,69 @@ function strokePath(p) {
   for (let i = 2; i < p.length - 2; i += 2) d += `Q${p[i]} ${p[i + 1]} ${r1((p[i] + p[i + 2]) / 2)} ${r1((p[i + 1] + p[i + 3]) / 2)}`;
   return d + `L${p[p.length - 2]} ${p[p.length - 1]}`;
 }
-const strokeSvg = s => `<path d="${strokePath(s.p)}" stroke="${esc(s.c)}" stroke-width="${+s.w || 3}"/>`;
+function cloneStroke(s) { return { c: s.c, w: s.w, p: s.p.slice() }; }
+const strokeSvg = (s, i) => `<path data-i="${i}" class="${selectionRefs().some(r => r.t === 'stroke' && r.s === s) ? 'b-stroke-selected' : ''}" d="${strokePath(s.p)}" stroke="${esc(s.c)}" stroke-width="${+s.w || 3}"/>`;
+function refItem(id) { return { t: 'item', id }; }
+function refStroke(s) { return { t: 'stroke', s }; }
+function refEqual(a, b) { return !!a && !!b && (a.t === 'item' ? b.t === 'item' && a.id === b.id : b.t === 'stroke' && a.s === b.s); }
+function selectionRefs() {
+  if (!BV.b) return [];
+  const raw = Array.isArray(BV.selSet) && BV.selSet.length ? BV.selSet : (BV.sel ? [refItem(BV.sel)] : []), out = [];
+  for (const r of raw) {
+    if (r && r.t === 'item' && BV.b.items.some(it => it.id === r.id) && !out.some(x => refEqual(x, r))) out.push(r);
+    else if (r && r.t === 'stroke' && BV.b.strokes.includes(r.s) && !out.some(x => refEqual(x, r))) out.push(r);
+  }
+  return out;
+}
+function setSelection(refs) {
+  const out = [];
+  for (const r of refs || []) if (r && (r.t === 'item' ? BV.b && BV.b.items.some(it => it.id === r.id) : r.t === 'stroke' && BV.b && BV.b.strokes.includes(r.s)) && !out.some(x => refEqual(x, r))) out.push(r);
+  BV.selSet = out; BV.sel = (out.find(r => r.t === 'item') || {}).id || null;
+}
+function clearSelection() { BV.sel = null; BV.selSet = []; }
+function toggleSelection(ref) { const refs = selectionRefs(), i = refs.findIndex(r => refEqual(r, ref)); if (i >= 0) refs.splice(i, 1); else refs.push(ref); setSelection(refs); boardSelUi(); }
+function refIndex(ref) { return ref && ref.t === 'stroke' && BV.b ? BV.b.strokes.indexOf(ref.s) : -1; }
+function refKey(ref) { return ref.t === 'item' ? 'i:' + ref.id : `s:${refIndex(ref)}:${refIndex(ref) >= 0 ? shash(ref.s) : ''}`; }
+function selectedObjects(refs = selectionRefs()) {
+  return refs.map(ref => ref.t === 'item' ? { ref, it: BV.b.items.find(it => it.id === ref.id) } : { ref, s: ref.s, i: refIndex(ref) }).filter(o => o.it || (o.s && o.i >= 0));
+}
+function strokeBounds(s, extra = 0) {
+  if (!s || !s.p || s.p.length < 2) return null;
+  const xs = [], ys = []; for (let i = 0; i < s.p.length; i += 2) { xs.push(s.p[i]); ys.push(s.p[i + 1]); }
+  const p = (+s.w || 3) / 2 + extra, x = Math.min(...xs) - p, y = Math.min(...ys) - p;
+  return { x, y, w: Math.max(1, Math.max(...xs) - Math.min(...xs) + p * 2), h: Math.max(1, Math.max(...ys) - Math.min(...ys) + p * 2) };
+}
+function selectionBounds(refs = selectionRefs()) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const o of selectedObjects(refs)) {
+    const r = o.it ? itemAabb(o.it) : strokeBounds(o.s, 2 / (BV.cam ? BV.cam.k : 1)); if (!r) continue;
+    x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y); x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h);
+  }
+  return x0 === Infinity ? null : { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
+}
+function strokeHitIndex(x, y) {
+  const b = BV.b, pad = 7 / BV.cam.k;
+  for (let j = b.strokes.length - 1; j >= 0; j--) {
+    const s = b.strokes[j], p = s.p, lim = (+s.w || 3) / 2 + pad;
+    if (p.length < 4) { if (Math.hypot(p[0] - x, p[1] - y) <= lim) return j; continue; }
+    for (let i = 0; i < p.length - 2; i += 2) {
+      const ax = p[i], ay = p[i + 1], dx = p[i + 2] - ax, dy = p[i + 3] - ay, l2 = dx * dx + dy * dy;
+      const t = l2 ? clamp(((x - ax) * dx + (y - ay) * dy) / l2, 0, 1) : 0;
+      if (Math.hypot(ax + dx * t - x, ay + dy * t - y) <= lim) return j;
+    }
+  }
+  return -1;
+}
 function boardDraw() {
-  const b = BV.b, g = $('#bitems'), old = new Map();
-  for (const n of [...g.children]) old.set(n.dataset.id + '|' + n.tagName, n);
+  const b = BV.b, g = $('#bitems'), old = new Map(); setSelection(selectionRefs());
+  for (const n of [...g.children]) old.set(`${n.dataset.id}|${n.tagName}|${n.dataset.kind || ''}`, n);
   b.items.forEach((it, i) => {
-    const isText = it.txt !== undefined, src = isText ? null : IMG[it.img], tag = isText ? 'g' : src ? 'image' : 'rect', key = it.id + '|' + tag; let n = old.get(key);
+    const isText = it.txt !== undefined, isShape = !!it.shape, src = isText || isShape ? null : IMG[it.img];
+    const tag = isText ? 'g' : isShape ? (it.shape === 'line' ? 'line' : it.shape === 'oval' ? 'ellipse' : 'rect') : src ? 'image' : 'rect';
+    const kind = isText ? 'text' : isShape ? it.shape : 'image', key = `${it.id}|${tag}|${kind}`; let n = old.get(key);
     if (n) old.delete(key);
-    else { n = document.createElementNS(SVGNS, tag); n.dataset.id = it.id; if (isText) n.setAttribute('class', 'b-text'); else if (src) n.setAttribute('preserveAspectRatio', 'none'); else n.setAttribute('class', 'b-miss'); }
-    if (isText) textNode(n, it); else if (src && n.getAttribute('href') !== src) n.setAttribute('href', src);
+    else { n = document.createElementNS(SVGNS, tag); n.dataset.id = it.id; n.dataset.kind = kind; if (isText) n.setAttribute('class', 'b-text'); else if (!isShape && src) n.setAttribute('preserveAspectRatio', 'none'); else if (!isShape) n.setAttribute('class', 'b-miss'); }
+    if (isText) textNode(n, it); else if (!isShape && src && n.getAttribute('href') !== src) n.setAttribute('href', src);
     itemGeo(n, it);
     if (g.children[i] !== n) g.insertBefore(n, g.children[i] || null);
   });
@@ -3596,38 +3711,103 @@ function boardDraw() {
   $('#b-empty').hidden = !!(b.items.length || b.strokes.length);
   boardSelUi();
 }
-const selItem = () => BV.b && BV.b.items.find(it => it.id === BV.sel);
+const selItem = () => { const refs = selectionRefs(); return refs.length === 1 && refs[0].t === 'item' ? BV.b.items.find(it => it.id === refs[0].id) : null; };
 function boardSelUi() {
   const g = $('#bsel'), bar = $('#b-seltools'); if (!g) return;
-  const it = !boardRO() && selItem(), c = BV.cam;
-  if (!it) { g.innerHTML = ''; if (bar) bar.hidden = true; return; }
+  const refs = boardRO() ? [] : selectionRefs(), c = BV.cam;
+  const selectedStrokes = new Set(refs.filter(r => r.t === 'stroke').map(r => r.s));
+  $$('#bstrokes path[data-i]').forEach(n => n.classList.toggle('b-stroke-selected', !!BV.b && selectedStrokes.has(BV.b.strokes[+n.dataset.i])));
+  if (!refs.length) { g.innerHTML = ''; g.removeAttribute('transform'); if (bar) bar.hidden = true; return; }
   const h = 6 / c.k, corner = (n, x, y) => `<rect class="b-handle" data-h="${n}" x="${x - h}" y="${y - h}" width="${h * 2}" height="${h * 2}" stroke-width="${1.5 / c.k}"/>`;
-  const a = it.txt === undefined ? itemAngle(it) : 0;
-  if (a) g.setAttribute('transform', `rotate(${a} ${r1(it.x + it.w / 2)} ${r1(it.y + it.h / 2)})`); else g.removeAttribute('transform');
-  g.innerHTML = `<rect class="b-outline" x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}" stroke-width="${1.5 / c.k}"/>` +
-    (it.lock ? '' : corner('nw', it.x, it.y) + corner('ne', it.x + it.w, it.y) + corner('sw', it.x, it.y + it.h) + corner('se', it.x + it.w, it.y + it.h));
+  const it = refs.length === 1 && refs[0].t === 'item' ? BV.b.items.find(x => x.id === refs[0].id) : null;
+  const group = !it || refs.length > 1 || it.shape === 'line';
+  let box;
+  if (group) {
+    box = selectionBounds(refs); if (!box) { g.innerHTML = ''; if (bar) bar.hidden = true; return; }
+    g.removeAttribute('transform');
+    const movable = selectedObjects(refs).some(o => o.s || o.it && !o.it.lock);
+    g.innerHTML = `<rect class="b-outline" x="${box.x}" y="${box.y}" width="${box.w}" height="${box.h}" stroke-width="${1.5 / c.k}"/>` +
+      (movable ? corner('nw', box.x, box.y) + corner('ne', box.x + box.w, box.y) + corner('sw', box.x, box.y + box.h) + corner('se', box.x + box.w, box.y + box.h) : '');
+  } else {
+    box = itemAabb(it); const pad = it.shape ? it.sw / 2 : 0;
+    const x = it.x - pad, y = it.y - pad, w0 = it.w + pad * 2, h0 = it.h + pad * 2, a = itemAngle(it);
+    if (a) g.setAttribute('transform', `rotate(${a} ${r1(it.x + it.w / 2)} ${r1(it.y + it.h / 2)})`); else g.removeAttribute('transform');
+    g.innerHTML = `<rect class="b-outline" x="${x}" y="${y}" width="${w0}" height="${h0}" stroke-width="${1.5 / c.k}"/>` +
+      (it.lock ? '' : corner('nw', x, y) + corner('ne', x + w0, y) + corner('sw', x, y + h0) + corner('se', x + w0, y + h0));
+  }
   if (!bar) return;
-  const isText = it.txt !== undefined, guest = READONLY;
-  if (guest && (isText || it.lock)) { bar.hidden = true; return; }
-  const key = it.id + (it.lock ? 'L' : '') + (isText ? 'T' : '') + (guest ? 'G' : '');
-  if (bar.hidden || bar.dataset.for !== key) {
-    bar.dataset.for = key;
-    const turns = it.txt === undefined && !it.lock ? `<button class="b-btn" data-act="b-rotate" data-v="-15" title="Повернуть против часовой стрелки на 15°" aria-label="Повернуть влево на 15 градусов">${ic('rotate-left')}</button><button class="b-btn" data-act="b-rotate" data-v="15" title="Повернуть по часовой стрелке на 15°" aria-label="Повернуть вправо на 15 градусов">${ic('rotate-right')}</button>` : '';
-    bar.innerHTML = guest ? turns : `${isText && !it.lock ? `<button class="b-btn wide" data-act="b-text-edit" title="Изменить текст, шрифт или цвет (двойной щелчок по надписи)" aria-label="Изменить надпись">${ic('edit')}<span>Изменить</span></button>` : ''}<button class="b-btn wide" data-act="b-lock" title="${it.lock ? 'Снова разрешить двигать картинку' : 'Закрепить, чтобы случайно не сдвинуть (удобно для карты)'}" aria-label="${it.lock ? 'Открепить' : 'Закрепить'}">${ic('lock')}<span>${it.lock ? 'Открепить' : 'Закрепить'}</span></button>${turns}
-      <button class="b-btn" data-act="b-order" data-v="front" title="Поверх остальных картинок" aria-label="На передний план">${ic('front')}</button>
-      <button class="b-btn" data-act="b-order" data-v="back" title="Под остальные картинки" aria-label="На задний план">${ic('back')}</button>
-      <button class="b-btn danger" data-act="b-remove" title="Убрать с доски (Delete)" aria-label="Убрать с доски">${ic('trash')}</button>`;
+  const guest = READONLY;
+  if (group) {
+    const key = 'group|' + refs.map(refKey).join('|');
+    if (bar.hidden || bar.dataset.for !== key) {
+      bar.dataset.for = key;
+      const movable = selectedObjects(refs).some(o => o.s || o.it && !o.it.lock);
+      bar.innerHTML = `${movable ? `<button class="b-btn" data-act="b-rotate" data-v="-15" title="Повернуть всю группу против часовой стрелки на 15°" aria-label="Повернуть группу влево">${ic('rotate-left')}</button><button class="b-btn" data-act="b-rotate" data-v="15" title="Повернуть всю группу по часовой стрелке на 15°" aria-label="Повернуть группу вправо">${ic('rotate-right')}</button>` : ''}<button class="b-btn danger" data-act="b-remove" title="Убрать выбранные объекты (Delete)" aria-label="Удалить выбранное">${ic('trash')}</button>`;
+    }
+  } else {
+    const isText = it.txt !== undefined;
+    if (guest && (isText || it.lock)) { bar.hidden = true; return; }
+    const key = it.id + (it.lock ? 'L' : '') + (isText ? 'T' : '') + (guest ? 'G' : '');
+    if (bar.hidden || bar.dataset.for !== key) {
+      bar.dataset.for = key;
+      const turns = !it.lock ? `<button class="b-btn" data-act="b-rotate" data-v="-15" title="Повернуть против часовой стрелки на 15°" aria-label="Повернуть влево на 15 градусов">${ic('rotate-left')}</button><button class="b-btn" data-act="b-rotate" data-v="15" title="Повернуть по часовой стрелке на 15°" aria-label="Повернуть вправо на 15 градусов">${ic('rotate-right')}</button>` : '';
+      bar.innerHTML = guest ? turns : `${isText && !it.lock ? `<button class="b-btn wide" data-act="b-text-edit" title="Изменить текст, шрифт или цвет (двойной щелчок по надписи)" aria-label="Изменить надпись">${ic('edit')}<span>Изменить</span></button>` : ''}<button class="b-btn wide" data-act="b-lock" title="${it.lock ? 'Снова разрешить двигать картинку' : 'Закрепить, чтобы случайно не сдвинуть (удобно для карты)'}" aria-label="${it.lock ? 'Открепить' : 'Закрепить'}">${ic('lock')}<span>${it.lock ? 'Открепить' : 'Закрепить'}</span></button>${turns}
+        <button class="b-btn" data-act="b-order" data-v="front" title="Поверх остальных картинок" aria-label="На передний план">${ic('front')}</button>
+        <button class="b-btn" data-act="b-order" data-v="back" title="Под остальные картинки" aria-label="На задний план">${ic('back')}</button>
+        <button class="b-btn danger" data-act="b-remove" title="Убрать с доски (Delete)" aria-label="Убрать с доски">${ic('trash')}</button>`;
+    }
   }
   bar.hidden = false;
-  const r = boardRect(), w = bar.offsetWidth || 220, box = itemAabb(it);
+  const r = boardRect(), w = bar.offsetWidth || 220;
   bar.style.left = clamp(c.x + (box.x + box.w / 2) * c.k - w / 2, 8, Math.max(8, r.width - w - 8)) + 'px';
   bar.style.top = clamp(c.y + box.y * c.k - 54, 62, Math.max(62, r.height - 60)) + 'px';
 }
+function boardCopy() {
+  if (!BV.b || boardRO()) return false;
+  const refs = selectionRefs(); if (!refs.length) return false;
+  const items = [], strokes = [];
+  for (const ref of refs) {
+    if (ref.t === 'item') { const it = BV.b.items.find(x => x.id === ref.id); if (it) items.push({ ...it }); }
+    else if (ref.s) strokes.push(cloneStroke(ref.s));
+  }
+  if (!items.length && !strokes.length) return false;
+  BV.clip = { items, strokes, token: uid() }; return true;
+}
+function boardPaste() {
+  const b = BV.b, clip = BV.clip; if (!b || boardRO() || !clip || (!clip.items.length && !clip.strokes.length)) return false;
+  if (b.items.length + clip.items.length > 600) return toast('На доске уже слишком много объектов'), false;
+  const off = 24 / BV.cam.k, items = clip.items.map(raw => ({ ...raw, id: uid(), x: r1(+raw.x + off), y: r1(+raw.y + off) }));
+  const strokes = clip.strokes.map(s => ({ c: s.c, w: s.w, p: s.p.map((v, i) => r1(v + (i % 2 ? off : off))) }));
+  const itemEntries = items.map((it, i) => ({ at: b.items.length + i, it }));
+  const strokeEntries = strokes.map((s, i) => ({ at: b.strokes.length + i, s }));
+  const op = { k: 'groupAdd', b: b.id, items: itemEntries, ss: strokeEntries };
+  const inv = { k: 'groupDel', b: b.id, ids: items.map(it => it.id), ss: strokes.map((s, i) => ({ i: b.strokes.length + i, h: shash(s) })) };
+  if (READONLY) { if (!Live.gop(op, inv)) return false; }
+  else { boardSnap(); if (!applyOp(b, op)) return false; boardDraw(); boardTouch(); }
+  const from = b.strokes.length - strokes.length, refs = [...items.map(it => refItem(it.id)), ...strokes.map((s, i) => b.strokes[from + i] ? refStroke(b.strokes[from + i]) : null)].filter(Boolean);
+  setSelection(refs); boardDraw(); return true;
+}
+function boardRemoveSelection() {
+  const b = BV.b, refs = selectionRefs(); if (!b || boardRO() || !refs.length) return;
+  const ids = [], addItems = [], delStrokes = [], addStrokes = [];
+  for (const ref of refs) {
+    if (ref.t === 'item') {
+      const i = b.items.findIndex(it => it.id === ref.id); if (i >= 0 && !b.items[i].lock) { ids.push(ref.id); addItems.push({ at: i, it: { ...b.items[i] } }); }
+    } else {
+      const i = refIndex(ref); if (i >= 0) { delStrokes.push({ i, h: shash(ref.s) }); addStrokes.push({ at: i, s: cloneStroke(ref.s) }); }
+    }
+  }
+  if (!ids.length && !delStrokes.length) return toast('Выбранные объекты закреплены');
+  const op = { k: 'groupDel', b: b.id, ids, ss: delStrokes }, inv = { k: 'groupAdd', b: b.id, items: addItems, ss: addStrokes };
+  if (READONLY) { if (!Live.gop(op, inv)) return; }
+  else { boardSnap(); applyOp(b, op); boardTouch(); }
+  clearSelection(); boardDraw();
+}
 function setTool(v) {
-  if (boardRO()) return; BV.tool = v; if (v !== 'move') BV.sel = null;
+  if (boardRO()) return; BV.tool = v; if (v !== 'move') clearSelection();
   const el = $('#board'); if (!el) return;
   el.dataset.tool = v; $$('[data-act="b-tool"]', el).forEach(b => b.classList.toggle('on', b.dataset.v === v));
-  $('#b-pen').hidden = v !== 'pen'; boardSelUi();
+  const pen = $('#b-pen'); if (pen) pen.hidden = !['pen', 'line', 'rect', 'oval'].includes(v); boardSelUi();
 }
 /* Упрощение линии: лишние точки убираются, форма остаётся (алгоритм Рамера — Дугласа — Пекера) */
 function simplify(p, tol) {
@@ -3657,20 +3837,111 @@ function eraseAt(x, y) {
   const left = b.strokes.filter(s => !hit(s)); if (left.length === b.strokes.length) return;
   if (READONLY) { const gone = b.strokes.filter(hit); if (Live.gop({ k: 'erase', b: b.id, h: gone.map(shash) })) (BV.drag.gone = BV.drag.gone || []).push(...gone); return; }
   if (!BV.drag.snapped) { boardSnap(); BV.drag.snapped = true; }
-  b.strokes = left; $('#bstrokes').innerHTML = b.strokes.map(strokeSvg).join(''); BV.drag.changed = true; Live.bstate(b);
+  b.strokes = left; boardDraw(); BV.drag.changed = true; Live.bstate(b);
 }
-/* Начало сдвига: у ведущего — снимок для «Отменить», у игрока — прежнее место картинки */
+function itemSnapshot(it) {
+  const s = { id: it.id, x: it.x, y: it.y, w: it.w, h: it.h, angle: itemAngle(it) };
+  if (it.shape) { s.flipX = !!it.flipX; s.flipY = !!it.flipY; s.c = it.c; s.sw = it.sw; }
+  return s;
+}
+function refSpecs(refs) { return refs.map(r => r.t === 'item' ? { t: 'item', id: r.id } : { t: 'stroke', i: refIndex(r) }).filter(r => r.t === 'item' || r.i >= 0); }
+function resolveRefSpecs(specs) { return specs.map(r => r.t === 'item' ? refItem(r.id) : BV.b.strokes[r.i] ? refStroke(BV.b.strokes[r.i]) : null).filter(Boolean); }
+function captureTransforms(refs = selectionRefs()) {
+  const its = [], ss = [];
+  for (const o of selectedObjects(refs)) {
+    if (o.it && !o.it.lock) its.push(itemSnapshot(o.it));
+    else if (o.s && o.i >= 0) ss.push({ i: o.i, s: cloneStroke(o.s) });
+  }
+  return { its, ss };
+}
+function transformItemSnapshot(s, m) {
+  const scale = m.scale == null ? 1 : m.scale, angle = m.angle || 0, cx = s.x + s.w / 2, cy = s.y + s.h / 2;
+  let [x, y] = rotatePoint(cx, cy, m.cx, m.cy, angle); x = m.cx + (x - m.cx) * scale + (m.dx || 0); y = m.cy + (y - m.cy) * scale + (m.dy || 0);
+  const out = { ...s, x: r1(x - s.w * scale / 2), y: r1(y - s.h * scale / 2), w: r1(s.w * scale), h: r1(s.h * scale), angle: boardAngle((s.angle || 0) + angle) };
+  if (s.sw != null) out.sw = r1(s.sw * scale);
+  return out;
+}
+function transformStrokeSnapshot(s, m) {
+  const scale = m.scale == null ? 1 : m.scale, angle = m.angle || 0, p = [];
+  for (let i = 0; i < s.p.length; i += 2) {
+    let [x, y] = rotatePoint(s.p[i], s.p[i + 1], m.cx, m.cy, angle); x = m.cx + (x - m.cx) * scale + (m.dx || 0); y = m.cy + (y - m.cy) * scale + (m.dy || 0); p.push(r1(x), r1(y));
+  }
+  return { c: s.c, w: r1(s.w * scale), p };
+}
+function transformSnapshots(start, m) { return { its: start.its.map(s => transformItemSnapshot(s, m)), ss: start.ss.map(x => ({ i: x.i, s: transformStrokeSnapshot(x.s, m) })) }; }
+function applySnapshots(state, specs) {
+  for (const raw of state.its) { const it = BV.b.items.find(x => x.id === raw.id); if (it && !it.lock) applyItemSnapshot(it, raw); }
+  for (const raw of state.ss) { const st = cleanStroke(raw.s); if (st && raw.i >= 0 && raw.i < BV.b.strokes.length) BV.b.strokes[raw.i] = st; }
+  setSelection(resolveRefSpecs(specs)); boardDraw();
+}
+function performSelectionTransform(m, refs = selectionRefs()) {
+  const b = BV.b, start = captureTransforms(refs); if (!b || (!start.its.length && !start.ss.length)) return false;
+  const specs = refSpecs(refs), target = transformSnapshots(start, m), op = { k: 'xform', b: b.id, its: target.its, ss: target.ss }, inv = { k: 'xform', b: b.id, its: start.its, ss: start.ss };
+  if (READONLY) { if (!Live.gop(op, inv)) return false; setSelection(resolveRefSpecs(specs)); boardDraw(); return true; }
+  boardSnap(); applyOp(b, op); setSelection(resolveRefSpecs(specs)); boardDraw(); boardTouch(); return true;
+}
+function groupDragStart(refs, mode, x, y, handle, px, py) {
+  const box = selectionBounds(refs), start = captureTransforms(refs); if (!box || (!start.its.length && !start.ss.length)) return false;
+  const specs = refSpecs(refs), hx = handle || '', ax = hx.includes('w') ? box.x + box.w : box.x, ay = hx.includes('n') ? box.y + box.h : box.y;
+  BV.drag = { type: 'group', mode, refs, specs, start, box, sx: x, sy: y, ax, ay, px, py }; return true;
+}
+function marqueeRect(x0, y0, x1, y1) { return { x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0) }; }
+function drawMarquee(r) {
+  const g = $('#bmarquee'); if (!g) return;
+  g.innerHTML = r ? `<rect class="b-marquee" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" stroke-width="${1.5 / BV.cam.k}"/>` : '';
+}
+function segmentHitsRect(x1, y1, x2, y2, r) {
+  const dx = x2 - x1, dy = y2 - y1, p = [-dx, dx, -dy, dy], q = [x1 - r.x, r.x + r.w - x1, y1 - r.y, r.y + r.h - y1]; let a = 0, z = 1;
+  for (let i = 0; i < 4; i++) { if (!p[i]) { if (q[i] < 0) return false; continue; } const t = q[i] / p[i]; if (p[i] < 0) { if (t > z) return false; a = Math.max(a, t); } else { if (t < a) return false; z = Math.min(z, t); } }
+  return a <= z;
+}
+function strokeIntersectsRect(s, r) {
+  const pad = (+s.w || 3) / 2, q = { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 }, p = s.p;
+  if (p.length < 4) return p[0] >= q.x && p[0] <= q.x + q.w && p[1] >= q.y && p[1] <= q.y + q.h;
+  for (let i = 0; i < p.length - 2; i += 2) if (segmentHitsRect(p[i], p[i + 1], p[i + 2], p[i + 3], q)) return true;
+  return false;
+}
+function selectMarquee(r, base = []) {
+  const refs = [...base];
+  for (const it of BV.b.items) { const a = itemAabb(it); if (a.x <= r.x + r.w && a.x + a.w >= r.x && a.y <= r.y + r.h && a.y + a.h >= r.y) refs.push(refItem(it.id)); }
+  BV.b.strokes.forEach(s => { if (strokeIntersectsRect(s, r)) refs.push(refStroke(s)); });
+  setSelection(refs); boardSelUi();
+}
+function shapeTag(shape) { return shape === 'line' ? 'line' : shape === 'oval' ? 'ellipse' : 'rect'; }
+function shapePreview(it, node) { itemGeo(node, it); }
+function shapeFromDrag(d, x, y) {
+  const dx = x - d.sx, dy = y - d.sy, min = 3 / BV.cam.k; if (Math.hypot(dx, dy) < min) return null;
+  let w = Math.abs(dx), h = Math.abs(dy); if (d.shape !== 'line' && (w < min || h < min)) return null;
+  if (d.shape !== 'line') { w = Math.max(2, w); h = Math.max(2, h); }
+  return cleanItem({ id: uid(), shape: d.shape, x: r1(Math.min(d.sx, x)), y: r1(Math.min(d.sy, y)), w: r1(w), h: r1(h), flipX: dx < 0, flipY: dy < 0, c: d.c, sw: d.sw });
+}
+function addBoardShape(it) {
+  if (!it) return;
+  const b = BV.b;
+  if (READONLY) { if (!Live.gop({ k: 'add', b: b.id, it }, { k: 'del', b: b.id, it: { id: it.id } })) return; setSelection([refItem(it.id)]); setTool('move'); boardDraw(); return; }
+  boardSnap(); b.items.push(it); setSelection([refItem(it.id)]); setTool('move'); boardDraw(); boardTouch();
+}
 function dragStart(d, node) {
   const it = d.it; if (READONLY) d.from = { id: it.id, x: it.x, y: it.y, w: it.w, h: it.h, angle: itemAngle(it) }; else boardSnap();
   if (node) { node.classList.add('drag'); d.dn = node; }
 }
 function startPan(e) { BV.drag = { type: 'pan', sx: e.clientX, sy: e.clientY, cx: BV.cam.x, cy: BV.cam.y }; $('#board').classList.add('panning'); }
 function bDown(e) {
-  if (e.button === 2 || !BV.cam) return;
+  if (!BV.cam) return;
+  if (e.button === 2) {
+    if (boardRO()) return;
+    e.preventDefault(); BV.pts.set(e.pointerId, [e.clientX, e.clientY]);
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) { /* не страшно */ }
+    const [x, y] = toWorld(e), base = e.ctrlKey || e.metaKey ? selectionRefs() : [];
+    BV.drag = { type: 'marquee', sx: x, sy: y, ex: x, ey: y, px: e.clientX, py: e.clientY, base };
+    drawMarquee({ x, y, w: 0, h: 0 }); return;
+  }
+  if (e.button !== 0 && e.button !== 1) return;
   const act = document.activeElement; if (act && act !== document.body && act.blur) act.blur();   // чтобы пробел двигал лист, а не нажимал последнюю кнопку
   BV.pts.set(e.pointerId, [e.clientX, e.clientY]);
   if (BV.pts.size === 2) {                     // два пальца: двигаем и масштабируем лист
     if (BV.drag && BV.drag.type === 'pen') BV.drag.el.remove();
+    if (BV.drag && BV.drag.type === 'shape') $('#bpreview').replaceChildren();
     const [a, b] = [...BV.pts.values()], r = boardRect();
     BV.drag = { type: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, mx: (a[0] + b[0]) / 2 - r.left, my: (a[1] + b[1]) / 2 - r.top, cam: { ...BV.cam } };
     return;
@@ -3680,23 +3951,34 @@ function bDown(e) {
   const [x, y] = toWorld(e);
   if (e.button === 1 || BV.space || boardRO()) return startPan(e);
   if (BV.tool === 'pen') {
-    const el = document.createElementNS('http://www.w3.org/2000/svg', 'path'), w = r1(B_SIZES[BV.size] / BV.cam.k);
+    const el = document.createElementNS(SVGNS, 'path'), w = r1(B_SIZES[BV.size] / BV.cam.k);
     el.setAttribute('stroke', BV.color); el.setAttribute('stroke-width', w); $('#bstrokes').append(el);
     BV.drag = { type: 'pen', p: [r1(x), r1(y)], el, w }; el.setAttribute('d', strokePath(BV.drag.p)); return;
   }
   if (BV.tool === 'erase') { BV.drag = { type: 'erase' }; return eraseAt(x, y); }
+  if (['line', 'rect', 'oval'].includes(BV.tool)) {
+    const el = document.createElementNS(SVGNS, shapeTag(BV.tool)); el.setAttribute('class', 'b-shape-live'); $('#bpreview').replaceChildren(el);
+    BV.drag = { type: 'shape', shape: BV.tool, sx: x, sy: y, el, c: BV.color, sw: B_SIZES[BV.size] }; return;
+  }
   if (BV.tool === 'text') { BV.pts.delete(e.pointerId); try { e.currentTarget.releasePointerCapture(e.pointerId); } catch (err) { /* не страшно */ } return openBoardText(null, [x, y]); }
-  const h = e.target.closest('[data-h]'), cur = selItem();
-  if (h && cur) {
-    const hx = h.dataset.h, ax = hx.includes('w') ? cur.x + cur.w : cur.x, ay = hx.includes('n') ? cur.y + cur.h : cur.y;
+  const h = e.target.closest('[data-h]'), refs = selectionRefs();
+  if (h && refs.length) {
+    const hx = h.dataset.h, cur = selItem();
+    if (!cur || refs.length > 1 || refs[0].t === 'stroke' || cur.shape === 'line') { groupDragStart(refs, 'resize', x, y, hx, e.clientX, e.clientY); return; }
+    const ax = hx.includes('w') ? cur.x + cur.w : cur.x, ay = hx.includes('n') ? cur.y + cur.h : cur.y;
     const anchor = rotatePoint(ax, ay, cur.x + cur.w / 2, cur.y + cur.h / 2, itemAngle(cur));
     BV.drag = { type: 'resize', it: cur, h: hx, w: cur.w, h0: cur.h, ax: anchor[0], ay: anchor[1], angle: itemAngle(cur) }; return;
   }
+  const si = BV.tool === 'move' ? strokeHitIndex(x, y) : -1;
   const node = e.target.closest('#bitems [data-id]'), it = node && BV.b.items.find(i => i.id === node.dataset.id);
-  if (!it) { BV.sel = null; boardSelUi(); return startPan(e); }
-  BV.sel = it.id; boardSelUi();
-  if (it.lock) return startPan(e);
-  BV.drag = { type: 'move', it, node, sx: x, sy: y, ix: it.x, iy: it.y, px: e.clientX, py: e.clientY };
+  const ref = e.ctrlKey || e.metaKey ? (si >= 0 ? refStroke(BV.b.strokes[si]) : it ? refItem(it.id) : null) : (it ? refItem(it.id) : si >= 0 ? refStroke(BV.b.strokes[si]) : null);
+  if (e.ctrlKey || e.metaKey) { if (ref) toggleSelection(ref); return; }
+  if (!ref) { clearSelection(); boardSelUi(); return startPan(e); }
+  if (!refs.some(r => refEqual(r, ref))) { setSelection([ref]); boardSelUi(); }
+  const now = selectionRefs(), one = now.length === 1 && now[0].t === 'item' ? BV.b.items.find(q => q.id === now[0].id) : null;
+  if (now.length > 1 || !one) { groupDragStart(now, 'move', x, y, '', e.clientX, e.clientY); return; }
+  if (one.lock) return startPan(e);
+  BV.drag = { type: 'move', it: one, node, sx: x, sy: y, ix: one.x, iy: one.y, px: e.clientX, py: e.clientY };
 }
 function bMove(e) {
   const d = BV.drag; if (!d || !BV.pts.has(e.pointerId)) return;
@@ -3709,6 +3991,10 @@ function bMove(e) {
     c.k = k; c.x = mx - (d.mx - d.cam.x) * (k / d.cam.k); c.y = my - (d.my - d.cam.y) * (k / d.cam.k); return applyCam();
   }
   if (d.type === 'pan') { c.x = d.cx + e.clientX - d.sx; c.y = d.cy + e.clientY - d.sy; return applyCam(); }
+  if (d.type === 'marquee') {
+    if (!d.moved && Math.hypot(e.clientX - d.px, e.clientY - d.py) < 3) return;
+    d.moved = true; const [x, y] = toWorld(e); d.ex = x; d.ey = y; return drawMarquee(marqueeRect(d.sx, d.sy, x, y));
+  }
   if (d.type === 'pen') {
     for (const ev of (e.getCoalescedEvents ? e.getCoalescedEvents() : [e])) {
       const [x, y] = toWorld(ev), n = d.p.length;
@@ -3717,7 +4003,20 @@ function bMove(e) {
     Live.bpen(BV.b, d); return d.el.setAttribute('d', strokePath(d.p));
   }
   const [x, y] = toWorld(e);
+  if (d.type === 'shape') {
+    const it = shapeFromDrag(d, x, y); if (!it) { d.el.setAttribute('visibility', 'hidden'); return; }
+    d.el.removeAttribute('visibility'); return shapePreview(it, d.el);
+  }
   if (d.type === 'erase') return eraseAt(x, y);
+  if (d.type === 'group') {
+    if (!d.moved) { if (Math.hypot(e.clientX - d.px, e.clientY - d.py) < 3) return; d.moved = true; if (!READONLY) boardSnap(); }
+    let m;
+    if (d.mode === 'resize') {
+      const w = Math.max(d.box.w, 1), h = Math.max(d.box.h, 1), dx = x - d.ax, dy = y - d.ay;
+      const scale = Math.max(Math.abs(dx) / w, Math.abs(dy) / h, 24 / c.k / Math.max(w, h)); m = { cx: d.ax, cy: d.ay, scale, angle: 0 };
+    } else m = { cx: d.box.x + d.box.w / 2, cy: d.box.y + d.box.h / 2, scale: 1, angle: 0, dx: x - d.sx, dy: y - d.sy };
+    d.target = transformSnapshots(d.start, m); applySnapshots(d.target, d.specs); return;
+  }
   if (d.type === 'move') {
     if (!d.moved) { if (Math.hypot(e.clientX - d.px, e.clientY - d.py) < 3) return; d.moved = true; dragStart(d, d.node); }
     d.it.x = r1(d.ix + x - d.sx); d.it.y = r1(d.iy + y - d.sy);
@@ -3743,11 +4042,24 @@ function bUp(e) {
   if (d.type === 'pinch') { if (BV.pts.size === 0) BV.drag = null; return; }
   BV.drag = null; $('#board').classList.remove('panning');
   if (d.dn) d.dn.classList.remove('drag');
+  if (d.type === 'marquee') {
+    drawMarquee(null); if (d.moved && e.type !== 'pointercancel') selectMarquee(marqueeRect(d.sx, d.sy, d.ex, d.ey), d.base); return;
+  }
+  if (d.type === 'shape') {
+    $('#bpreview').replaceChildren(); if (e.type !== 'pointercancel') addBoardShape(shapeFromDrag(d, ...toWorld(e))); return;
+  }
+  if (d.type === 'group' && d.moved) {
+    if (e.type === 'pointercancel') { applySnapshots(d.start, d.specs); return; }
+    const op = { k: 'xform', b: BV.b.id, its: d.target.its, ss: d.target.ss }, inv = { k: 'xform', b: BV.b.id, its: d.start.its, ss: d.start.ss };
+    if (READONLY) { if (!Live.gop(op, inv)) { applySnapshots(d.start, d.specs); return; } setSelection(resolveRefSpecs(d.specs)); boardDraw(); }
+    else boardTouch();
+    return;
+  }
   if (d.type === 'pen' && e.type !== 'pointercancel') {
     d.el.remove();
     const s = { c: BV.color, w: d.w, p: simplify(d.p, 0.7 / BV.cam.k) };
-    if (READONLY) { Live.gop({ k: 'line', b: BV.b.id, ss: [s] }, { k: 'erase', b: BV.b.id, h: [shash(s)] }); return; }
-    boardSnap(); BV.b.strokes.push(s); $('#bstrokes').insertAdjacentHTML('beforeend', strokeSvg(s)); $('#b-empty').hidden = true; boardTouch();
+    if (READONLY) { if (Live.gop({ k: 'line', b: BV.b.id, ss: [s] }, { k: 'erase', b: BV.b.id, h: [shash(s)] })) boardDraw(); return; }
+    boardSnap(); BV.b.strokes.push(s); boardDraw(); boardTouch();
   } else if (d.type === 'pen') { d.el.remove(); Live.bpen(BV.b, null); }
   else if (d.type === 'erase') { if (READONLY) { if (d.gone && d.gone.length) Live.undoable({ k: 'line', b: BV.b.id, ss: d.gone }); } else if (d.changed) boardTouch(); }
   else if ((d.type === 'move' || d.type === 'resize') && d.moved) {
@@ -3765,10 +4077,10 @@ async function boardPlace(imgId, at, n = 0, th) {
   const it = { id: uid(), img: imgId, x: r1(cx - w / 2 + n * 28 / c.k), y: r1(cy - h / 2 + n * 28 / c.k), w, h };
   if (READONLY) {                              // игрок: картинка встаёт у него сразу, ведущему уходит короткое действие; сама картинка идёт отдельно
     if (!Live.gop({ k: 'add', b: BV.b.id, it, ...(th ? { th } : {}) }, { k: 'del', b: BV.b.id, it: { id: it.id } })) return null;
-    BV.sel = it.id; setTool('move'); boardDraw(); return it;
+    setSelection([refItem(it.id)]); setTool('move'); boardDraw(); return it;
   }
   boardSnap();
-  BV.b.items.push(it); BV.sel = it.id; setTool('move'); boardDraw(); boardTouch(); { const bb = BV.b; Live.bthumb(imgId, bb).then(() => Live.bcast(imgId, bb)); }
+  BV.b.items.push(it); setSelection([refItem(it.id)]); setTool('move'); boardDraw(); boardTouch(); { const bb = BV.b; Live.bthumb(imgId, bb).then(() => Live.bcast(imgId, bb)); }
   return it;
 }
 /* Игрок добавляет картинку. Она сразу встаёт на доску: у него — настоящая, у остальных — уменьшенная копия.
@@ -3862,8 +4174,14 @@ function boardKey(e) {
   if (e.code === 'Space') { if (e.target.closest('button, a')) return false; e.preventDefault(); BV.space = true; const el = $('#board'); if (el) el.classList.add('space'); return true; }
   if (boardRO()) return false;
   if (mod && e.code === 'KeyZ') { e.preventDefault(); boardUndo(); return true; }
+  if (mod && e.code === 'KeyC') { boardCopy(); return false; }
+  if (mod && e.code === 'KeyV' && BV.clip) {
+    clearTimeout(BV.clipTimer); BV.clipPending = true;
+    BV.clipTimer = setTimeout(() => { if (BV.clipPending) { BV.clipPending = false; boardPaste(); } }, 400);
+    return false;
+  }
   if (mod || e.altKey) return false;
-  if ((e.key === 'Delete' || e.key === 'Backspace') && selItem() && !READONLY) { e.preventDefault(); ACT['b-remove'](); return true; }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && selectionRefs().length) { e.preventDefault(); boardRemoveSelection(); return true; }
   const t = { KeyV: 'move', KeyM: 'pen', KeyE: 'erase', KeyT: 'text' }[e.code]; if (t) { setTool(t); return true; }
   return false;
 }
@@ -4199,15 +4517,30 @@ function cleanStroke(o) {
 }
 function cleanItem(o) {
   if (!o || typeof o.id !== 'string' || o.id.length > 40) return null;
-  const isText = typeof o.txt === 'string'; if (!isText && (typeof o.img !== 'string' || o.img.length > 60)) return null;
-  const x = fin(o.x), y = fin(o.y), w = fin(o.w), h = fin(o.h); if (x === null || y === null || !w || !h || w <= 0 || h <= 0) return null;
+  const shapes = ['line', 'rect', 'oval'], isText = typeof o.txt === 'string', isShape = shapes.includes(o.shape);
+  if (o.shape != null && !isShape || isText && isShape || !isText && !isShape && (typeof o.img !== 'string' || o.img.length > 60)) return null;
+  const x = fin(o.x), y = fin(o.y), w = fin(o.w), h = fin(o.h);
+  if (x === null || y === null || w === null || h === null) return null;
+  if (isShape && o.shape === 'line' ? w < 0 || h < 0 || (!w && !h) : w <= 0 || h <= 0) return null;
   let it;
-  if (isText) { const txt = cleanText(o.txt); if (!txt.trim()) return null; it = { id: o.id, txt, f: B_FONTS.some(f => f.id === o.f) ? o.f : B_FONTS[0].id, c: /^#[0-9a-fA-F]{6}$/.test(o.c) ? o.c : B_COLORS[5], x, y, w, h }; }
-  else {
-    it = { id: o.id, img: o.img, x, y, w, h };
-    if (o.angle != null) { const a = fin(o.angle); if (a === null || Math.abs(a) > 36000) return null; if (boardAngle(a)) it.angle = boardAngle(a); }
-  }
+  if (isText) {
+    const txt = cleanText(o.txt); if (!txt.trim()) return null;
+    it = { id: o.id, txt, f: B_FONTS.some(f => f.id === o.f) ? o.f : B_FONTS[0].id, c: /^#[0-9a-fA-F]{6}$/.test(o.c) ? o.c : B_COLORS[5], x, y, w, h };
+  } else if (isShape) {
+    const sw = o.sw == null ? 3 : fin(o.sw); if (sw === null || sw <= 0 || sw > 80) return null;
+    it = { id: o.id, shape: o.shape, x, y, w, h, c: /^#[0-9a-fA-F]{3,8}$/.test(o.c) ? o.c : B_COLORS[0], sw };
+    if (o.shape === 'line') { it.flipX = !!o.flipX; it.flipY = !!o.flipY; }
+  } else it = { id: o.id, img: o.img, x, y, w, h };
+  if (o.angle != null) { const a = fin(o.angle); if (a === null || Math.abs(a) > 36000) return null; if (boardAngle(a)) it.angle = boardAngle(a); }
   if (o.lock) it.lock = true; return it;
+}
+function applyItemSnapshot(it, raw) {
+  const n = cleanItem({ ...it, ...raw }); if (!n) return false;
+  const locked = !!it.lock;
+  Object.assign(it, n);
+  if (!Object.prototype.hasOwnProperty.call(n, 'angle')) delete it.angle;
+  if (locked) it.lock = true; else delete it.lock;
+  return true;
 }
 const fnv = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36); };
 const Live = {
@@ -4364,10 +4697,7 @@ const Live = {
     if (!keep) { clearTimeout(this.tkT); this.tkT = 0; this.tk = null; clearTimeout(this.pnT); this.pnT = 0; this.pn = null; }
     const sk = b.strokes.map(shash), add = [];
     if (withNew) b.strokes.forEach((st, i) => { if (!this.sent.has(sk[i])) { this.sent.add(sk[i]); add.push(st); } });
-    this.bmsg({ t: 'b', b: b.id, c: b.campaignId, n: b.name, at: this.clock(), items: b.items.map(it => {
-      const o = it.txt !== undefined ? { id: it.id, txt: it.txt, f: it.f, c: it.c, x: it.x, y: it.y, w: it.w, h: it.h, lock: it.lock ? 1 : 0 } : { id: it.id, img: it.img, x: it.x, y: it.y, w: it.w, h: it.h, lock: it.lock ? 1 : 0 };
-      if (it.txt === undefined && itemAngle(it)) o.angle = itemAngle(it); return o;
-    }), sk, add, ack: this.acks.slice(-40) });
+    this.bmsg({ t: 'b', b: b.id, c: b.campaignId, n: b.name, at: this.clock(), items: b.items.map(it => ({ ...it, lock: it.lock ? 1 : 0 })), sk, add, ack: this.acks.slice(-40) });
   },
   btick(b, it) {
     if (!this.canPub(b)) return;
@@ -4454,7 +4784,7 @@ const Live = {
     if (!b || (OWNER && b.secret) || (p.o && at < (this.bat[p.b] || 0)) || at <= (this.tat[key] || 0)) return;
     this.tat[key] = at;
     if (p.t === 'i' && p.it) {
-      const it = b.items.find(x => x.id === p.it.id), n = cleanItem({ ...p.it, img: '-' });
+      const it = b.items.find(x => x.id === p.it.id), n = it && cleanItem({ ...it, ...p.it });
       if (!it || !n || (it.lock && !p.o) || (BV.drag && BV.drag.it && BV.drag.it.id === it.id)) return;
       it.x = n.x; it.y = n.y; it.w = n.w; it.h = n.h;
       const node = this.onBoard(b) && [...$('#bitems').children].find(x => x.dataset.id === it.id);
@@ -4516,7 +4846,7 @@ const Live = {
     const b = S.boards.find(x => x.id === p.b); if (!this.pubBoard(b)) return;
     const cur = this.onBoard(b) && BV.b === b; if (cur) boardSnap();   // «Отменить» у ведущего отменяет и действие игрока
     const tell = () => document.hidden ? this.bsend(b, true) : this.bstate(b);
-    const mine = p.k !== 'del' || this.gadd.has(String(p.it && p.it.id));   // убрать можно только то, что положил игрок
+    const mine = p.k === 'del' ? this.gadd.has(String(p.it && p.it.id)) : true;   // одиночное удаление — только своей картинки; групповые действия разрешены на открытой доске
     const im = p.k === 'add' && p.it && typeof p.it.img === 'string' && /^[A-Za-z0-9_-]{6,40}$/.test(p.it.img) ? p.it.img : null;
     const wait = !!im && !IMG[im] && this.part.size < 12, small = wait && typeof p.th === 'string' && p.th.length < 130000 && WIRE_IMG.test(p.th);
     if (wait) { IMG[im] = small ? p.th : BLANK_IMG; this.part.set(im, Date.now()); }   // самой картинки ещё нет: место под неё занято, уменьшенная копия и полная уже в пути
@@ -4809,7 +5139,7 @@ const Live = {
       this.part.delete(id); this.part0.delete(id); delete IMG[id];
       if (used) for (const b of S.boards) {            // полная картинка так и не пришла — убираем её с доски
         const k = b.items.length; b.items = b.items.filter(it => it.img !== id); if (b.items.length === k) continue;
-        b.updatedAt = now; if (this.onBoard(b) && BV.b === b) { if (BV.sel && !b.items.some(it => it.id === BV.sel)) BV.sel = null; boardDraw(); } this.bstate(b);
+        b.updatedAt = now; if (this.onBoard(b) && BV.b === b) boardDraw(); this.bstate(b);
       }
     }
     return busy;
@@ -5494,7 +5824,7 @@ const ACT = {
   'bt-font': el => { if (BT) { BT.f = el.dataset.v; btPaint(); $('#bt-text').focus(); } },
   'bt-color': el => { if (BT) { BT.c = el.dataset.v; btPaint(); $('#bt-text').focus(); } },
   'bt-save': () => btSave(),
-  'bt-del': () => { const st = BT, it = st && BV.b && BV.b.items.find(x => x.id === st.id); BT = null; closeDlg(); if (!it || READONLY) return; boardSnap(); BV.b.items = BV.b.items.filter(x => x !== it); BV.sel = null; boardDraw(); boardTouch(); },
+  'bt-del': () => { const st = BT, it = st && BV.b && BV.b.items.find(x => x.id === st.id); BT = null; closeDlg(); if (!it || READONLY) return; boardSnap(); BV.b.items = BV.b.items.filter(x => x !== it); clearSelection(); boardDraw(); boardTouch(); },
   'b-text-edit': () => { const it = selItem(); if (it && it.txt !== undefined) openBoardText(it); },
   'b-color': el => { BV.color = el.dataset.v; $$('.b-color').forEach(b => b.classList.toggle('on', b === el)); },
   'b-size': el => { BV.size = +el.dataset.v; $$('.b-size').forEach(b => b.classList.toggle('on', b === el)); },
@@ -5504,8 +5834,13 @@ const ACT = {
   'b-pick': el => { closeDlg(); boardPlace(el.dataset.id); },
   'b-undo': () => boardUndo(),
   'b-rotate': el => {
-    const it = selItem(), b = BV.b; if (!it || it.txt !== undefined || it.lock) return;
-    const from = itemAngle(it), to = boardAngle(from + (+el.dataset.v || 0)); if (from === to) return;
+    const refs = selectionRefs(), it = selItem(), b = BV.b, delta = +el.dataset.v || 0;
+    if (!refs.length || !b || !delta) return;
+    if (refs.length > 1 || refs[0].t === 'stroke' || it && it.shape === 'line') {
+      const box = selectionBounds(refs); if (box) performSelectionTransform({ cx: box.x + box.w / 2, cy: box.y + box.h / 2, scale: 1, angle: delta }, refs); return;
+    }
+    if (!it || it.lock) return;
+    const from = itemAngle(it), to = boardAngle(from + delta); if (from === to) return;
     if (READONLY) { Live.gop({ k: 'rotate', b: b.id, it: { id: it.id, angle: to } }, { k: 'rotate', b: b.id, it: { id: it.id, angle: from } }); return; }
     boardSnap(); setItemAngle(it, to); boardDraw(); boardTouch();
   },
@@ -5529,7 +5864,7 @@ const ACT = {
   'b-del': () => boardDelete(),
   'b-lock': () => { const it = selItem(); if (!it) return; boardSnap(); it.lock = !it.lock; boardSelUi(); boardTouch(); },
   'b-order': el => { const it = selItem(), b = BV.b; if (!it) return; boardSnap(); b.items = b.items.filter(x => x !== it); if (el.dataset.v === 'front') b.items.push(it); else b.items.unshift(it); boardDraw(); boardTouch(); },
-  'b-remove': () => { const it = selItem(); if (!it) return; boardSnap(); BV.b.items = BV.b.items.filter(x => x !== it); BV.sel = null; boardDraw(); boardTouch(); },
+  'b-remove': () => boardRemoveSelection(),
   'b-refresh': () => refreshViewer(true),
   'dice-roll': (el, e) => {
     if (e && e.altKey && Party.on() && (!ONLINE || OWNER)) return Party.go();      // Alt + нажатие: посмотреть отметку «+ + + +» у себя, без броска
@@ -5965,9 +6300,25 @@ document.addEventListener('keydown', e => {
   }
 });
 document.addEventListener('keyup', e => { if (e.code === 'Space' && BV.space) { BV.space = false; const el = $('#board'); if (el) el.classList.remove('space'); } });
+const BOARD_CLIP_MIME = 'application/x-campaign-journal-board';
+document.addEventListener('copy', e => {
+  if (F || route.view !== 'board' || !$('#board') || $('#dlg') || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || !selectionRefs().length) return;
+  if (!BV.clip && !boardCopy()) return;
+  if (e.clipboardData) {
+    try { e.clipboardData.setData(BOARD_CLIP_MIME, BV.clip.token); e.clipboardData.setData('text/plain', ''); e.preventDefault(); } catch (err) { /* клавиатурная вставка остаётся доступна внутри доски */ }
+  }
+});
 document.addEventListener('paste', e => {
-  const files = [...(e.clipboardData ? e.clipboardData.files : [])].filter(f => f.type.startsWith('image/')); if (!files.length) return;
-  if (!F) { if (route.view === 'board' && !$('#dlg') && !/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) { e.preventDefault(); boardAddFiles(files); } return; }
+  const pending = BV.clipPending; if (pending) { BV.clipPending = false; clearTimeout(BV.clipTimer); }
+  const files = [...(e.clipboardData ? e.clipboardData.files : [])].filter(f => f.type.startsWith('image/'));
+  if (!F && route.view === 'board' && $('#board') && !$('#dlg') && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
+    if (files.length) { e.preventDefault(); boardAddFiles(files); return; }
+    const marker = e.clipboardData && e.clipboardData.getData(BOARD_CLIP_MIME), plain = e.clipboardData && e.clipboardData.getData('text/plain');
+    if (BV.clip && (marker === BV.clip.token || pending && (!plain || !plain.trim()))) { e.preventDefault(); boardPaste(); return; }
+    return;
+  }
+  if (!files.length) return;
+  if (!F) return;
   const f = formFields().find(x => x.type === 'image' && !F.draft[x.k]) || formFields().find(x => x.type === 'images') || formFields().find(x => x.type === 'image');
   if (f) { e.preventDefault(); addImages(f.k, files); }
 });
